@@ -91,6 +91,11 @@ jobs:
         run: |
           python ollama/scripts/validar_codigo.py --check-env
 
+      - name: Validate all 18 CLBG human baselines (full suite)
+        shell: bash
+        run: |
+          python ollama/scripts/validar_codigo.py --validate-baselines --suite all --workers 4
+
       - name: Run unit and end-to-end tests
         shell: bash
         run: |

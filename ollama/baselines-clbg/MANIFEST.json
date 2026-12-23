@@ -1,0 +1,65 @@
+{
+  "description": "18 human reference baseline implementations for the 6 CLBG problems across C++, Java, and Python.",
+  "problems": {
+    "binary-trees": {
+      "validation_n": "10",
+      "performance_n": "21",
+      "comparison_tool": "diff",
+      "files": {
+        "cpp": "binary-trees/binary-trees.cpp",
+        "java": "binary-trees/binary-trees.java",
+        "python": "binary-trees/binary-trees.py"
+      }
+    },
+    "fannkuch-redux": {
+      "validation_n": "7",
+      "performance_n": "12",
+      "comparison_tool": "diff",
+      "files": {
+        "cpp": "fannkuch-redux/fannkuch-redux.cpp",
+        "java": "fannkuch-redux/fannkuch-redux.java",
+        "python": "fannkuch-redux/fannkuch-redux.py"
+      }
+    },
+    "fasta": {
+      "validation_n": "1000",
+      "performance_n": "25000000",
+      "comparison_tool": "diff",
+      "files": {
+        "cpp": "fasta/fasta.cpp",
+        "java": "fasta/fasta.java",
+        "python": "fasta/fasta.py"
+      }
+    },
+    "mandelbrot": {
+      "validation_n": "200",
+      "performance_n": "16000",
+      "comparison_tool": "cmp",
+      "files": {
+        "cpp": "mandelbrot/mandelbrot.cpp",
+        "java": "mandelbrot/mandelbrot.java",
+        "python": "mandelbrot/mandelbrot.py"
+      }
+    },
+    "pidigits": {
+      "validation_n": "30",
+      "performance_n": "10000",
+      "comparison_tool": "diff",
+      "files": {
+        "cpp": "pidigits/pidigits.cpp",
+        "java": "pidigits/pidigits.java",
+        "python": "pidigits/pidigits.py"
+      }
+    },
+    "spectral-norm": {
+      "validation_n": "100",
+      "performance_n": "5500",
+      "comparison_tool": "diff",
+      "files": {
+        "cpp": "spectral-norm/spectral-norm.cpp",
+        "java": "spectral-norm/spectral-norm.java",
+        "python": "spectral-norm/spectral-norm.py"
+      }
+    }
+  }
+}

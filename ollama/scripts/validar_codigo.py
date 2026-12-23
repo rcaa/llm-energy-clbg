@@ -32,6 +32,8 @@ from dataclasses import dataclass
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # ollama/
 REF_DIR = os.path.join(BASE_DIR, "judge", "reference-outputs")
 OUT_DIR = os.path.join(BASE_DIR, "judge", "avaliacao-codigo")
+BASELINES_DIR = os.path.join(BASE_DIR, "baselines-clbg")
+LANG_TO_EXT = {"cpp": "cpp", "java": "java", "python": "py"}
 
 VALIDACAO = {
     "binary-trees": {
@@ -264,6 +266,44 @@ def build_cpp_compile_command(
     return ["g++", *compile_flags, "-o", binario, src, *link_flags]
 
 
+def get_baseline_path(problema: str, lang: str, base_dir: str | None = None) -> str:
+    """Retorna o caminho do baseline humano oficial CLBG para (problema, linguagem)."""
+    if problema not in VALIDACAO:
+        raise ValueError(f"Problema não suportado: {problema!r}")
+    key = lang.strip().lower()
+    if key == "py":
+        key = "python"
+    if key not in LANG_TO_EXT:
+        raise ValueError(f"Linguagem não suportada: {lang!r}. Use cpp, java ou python.")
+    root = os.path.join(base_dir, "baselines-clbg") if base_dir is not None else BASELINES_DIR
+    return os.path.join(root, problema, f"{problema}.{LANG_TO_EXT[key]}")
+
+
+def compile_cpp_source(
+    src: str,
+    binario: str,
+    problema: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """
+    Compila código C++ com flags oficiais do CLBG.
+    Se o ambiente não possuir libgmp instalada e o fonte não depender de GMP
+    incondicionalmente (ex.: C++ puro ou fallback #if __has_include(<gmpxx.h>)),
+    tenta novamente sem -lgmpxx/-lgmp.
+    """
+    cmd = build_cpp_compile_command(src, binario, problema=problema)
+    comp = subprocess.run(cmd, capture_output=True, text=True)
+    if (
+        comp.returncode != 0
+        and any(f in cmd for f in ("-lgmpxx", "-lgmp"))
+        and _GMP_MISSING_RE.search(comp.stderr or "")
+    ):
+        fallback_cmd = [f for f in cmd if f not in ("-lgmpxx", "-lgmp")]
+        retry = subprocess.run(fallback_cmd, capture_output=True, text=True)
+        if retry.returncode == 0:
+            return retry
+    return comp
+
+
 def _format_cpp_compile_error(stderr: str) -> str:
     if _GMP_MISSING_RE.search(stderr):
         return (
@@ -377,8 +417,7 @@ def valida_casos(
     if ext == "cpp":
         bin_name = "prog.exe" if sys.platform == "win32" else "prog"
         binario = os.path.join(tmpdir, bin_name)
-        cmd = build_cpp_compile_command(src, binario, problema=problema)
-        comp = subprocess.run(cmd, capture_output=True, text=True)
+        comp = compile_cpp_source(src, binario, problema=problema)
         if comp.returncode != 0:
             return ValidationSummary(
                 compilou="nao",
@@ -684,12 +723,85 @@ def processa(
     return linhas
 
 
+def validate_all_baselines(
+    suite: str = "all",
+    workers: int = 1,
+    base_dir: str | None = None,
+) -> list[dict[str, str]]:
+    """Valida os 18 baselines humanos do CLBG (6 problemas x 3 linguagens)."""
+    if workers < 1:
+        raise ValueError(f"workers deve ser >= 1, recebido {workers}")
+
+    itens: list[dict[str, str]] = []
+    for problema in sorted(VALIDACAO):
+        for lang in ("cpp", "java", "python"):
+            ext = LANG_TO_EXT[lang]
+            caminho = get_baseline_path(problema, lang, base_dir=base_dir)
+            itens.append({
+                "problema": problema,
+                "modelo_prompt": "clbg-baseline",
+                "modelo_codigo": "clbg-baseline",
+                "estrategia": "reference",
+                "temperatura": "-",
+                "linguagem": lang,
+                "ext": ext,
+                "caminho": caminho,
+            })
+
+    def _run_one(item: dict[str, str]) -> dict[str, str]:
+        prob = item["problema"]
+        casos = obter_casos(prob, suite=suite)
+        tool = VALIDACAO[prob]["tool"]
+        if not os.path.isfile(item["caminho"]):
+            return {
+                "algoritmo": prob,
+                "linguagem": item["linguagem"],
+                "caminho": item["caminho"],
+                "compilou": "nao",
+                "executou": "-",
+                "diff_correto": "nao",
+                "casos_aprovados": f"0/{len(casos)}",
+                "motivo_falha": f"arquivo ausente: {item['caminho']}",
+            }
+        row = _validar_item(item, casos, tool)
+        return {
+            "algoritmo": prob,
+            "linguagem": item["linguagem"],
+            "caminho": item["caminho"],
+            "compilou": row["compilou"],
+            "executou": row["executou"],
+            "diff_correto": row["diff_correto"],
+            "casos_aprovados": row["casos_aprovados"],
+            "motivo_falha": row["motivo_falha"],
+        }
+
+    if workers == 1 or len(itens) <= 1:
+        results = [_run_one(it) for it in itens]
+    else:
+        with ThreadPoolExecutor(max_workers=min(workers, len(itens))) as executor:
+            results = list(executor.map(_run_one, itens))
+
+    ok_count = sum(1 for r in results if r["diff_correto"] == "sim")
+    print(f"=== Validação dos baselines humanos CLBG (suite={suite}, workers={workers}) ===")
+    for r in results:
+        tag = "OK" if r["diff_correto"] == "sim" else "FAIL"
+        extra = f" | {r['motivo_falha']}" if r["motivo_falha"] else ""
+        print(f"  [{tag:4s}] {r['algoritmo']:15s} {r['linguagem']:6s} ({r['casos_aprovados']}){extra}")
+    print(f"Total baselines aprovados: {ok_count}/{len(results)}")
+    return results
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--check-env",
         action="store_true",
         help="Verifica compiladores, utilitários (diff/cmp), GMP e arquivos de referência",
+    )
+    parser.add_argument(
+        "--validate-baselines",
+        action="store_true",
+        help="Compila e valida todos os 18 baselines humanos do CLBG em baselines-clbg/",
     )
     parser.add_argument(
         "--suite",
@@ -719,6 +831,10 @@ def main(argv: list[str] | None = None) -> int:
             status[k] for k in ("g++", "javac", "java", "python", "referencias CLBG + edge-cases")
         )
         return 0 if core_ok else 1
+
+    if args.validate_baselines:
+        results = validate_all_baselines(suite=args.suite, workers=args.workers)
+        return 0 if all(r["diff_correto"] == "sim" for r in results) else 1
 
     if not args.problemas:
         parser.print_help()

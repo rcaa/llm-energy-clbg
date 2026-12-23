@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime
+import hashlib
 import json
 import os
 import random
@@ -36,6 +37,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -224,8 +226,7 @@ def prepare_run_command(
     if impl.ext == "cpp":
         bin_name = f"{impl.name}.exe" if sys.platform == "win32" else impl.name
         binario = os.path.join(build_dir, bin_name)
-        cmd = vc.build_cpp_compile_command(impl.src_path, binario, problema=problema)
-        res = subprocess.run(cmd, capture_output=True, text=True)
+        res = vc.compile_cpp_source(impl.src_path, binario, problema=problema)
         if res.returncode != 0:
             raise RuntimeError(f"Falha ao compilar {impl.name}: {res.stderr.strip()}")
         return [binario]
@@ -250,6 +251,185 @@ def prepare_run_command(
         return ["java", "-cp", class_dir, classe]
 
     raise ValueError(f"Extensão não suportada: {impl.ext}")
+
+
+def compute_command_output_sha256(
+    run_cmd: list[str],
+    perf_n: str,
+    binary: bool = False,
+    timeout: float = 300.0,
+    chunk_size: int = 65536,
+) -> dict[str, Any]:
+    """
+    Executa `run_cmd + [perf_n]` e calcula o SHA-256 da saída em streaming
+    (sem carregar grandes saídas como fasta N=25M ou mandelbrot N=16000 na RAM).
+
+    - `binary=True` (problemas `cmp`, ex. mandelbrot): hash exato dos bytes crus.
+    - `binary=False` (problemas `diff`): normaliza CRLF (`\\r\\n`) -> LF (`\\n`)
+      em streaming, preservando paridade entre Windows e Linux.
+    """
+    t0 = time.perf_counter()
+    proc = subprocess.Popen(
+        [*run_cmd, perf_n],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+
+    timed_out = False
+
+    def _on_timeout() -> None:
+        nonlocal timed_out
+        timed_out = True
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+    stderr_chunks: list[bytes] = []
+
+    def _drain_stderr() -> None:
+        assert proc.stderr is not None
+        while True:
+            data = proc.stderr.read(8192)
+            if not data:
+                break
+            stderr_chunks.append(data)
+
+    timer = threading.Timer(timeout, _on_timeout)
+    stderr_thread = threading.Thread(target=_drain_stderr, daemon=True)
+    timer.start()
+    stderr_thread.start()
+
+    hasher = hashlib.sha256()
+    total_bytes = 0
+    pending_cr = False
+
+    try:
+        assert proc.stdout is not None
+        while True:
+            chunk = proc.stdout.read(chunk_size)
+            if not chunk:
+                break
+            if binary:
+                hasher.update(chunk)
+                total_bytes += len(chunk)
+            else:
+                if pending_cr:
+                    if chunk.startswith(b"\n"):
+                        # O '\r' anterior fazia parte de '\r\n'
+                        pending_cr = False
+                    else:
+                        hasher.update(b"\r")
+                        total_bytes += 1
+                        pending_cr = False
+                if chunk.endswith(b"\r"):
+                    pending_cr = True
+                    chunk = chunk[:-1]
+                normalized = chunk.replace(b"\r\n", b"\n")
+                if normalized:
+                    hasher.update(normalized)
+                    total_bytes += len(normalized)
+        if not binary and pending_cr:
+            hasher.update(b"\r")
+            total_bytes += 1
+        proc.wait()
+    finally:
+        timer.cancel()
+        stderr_thread.join(timeout=5.0)
+        if proc.stdout is not None:
+            proc.stdout.close()
+        if proc.stderr is not None:
+            proc.stderr.close()
+
+    elapsed_s = time.perf_counter() - t0
+    stderr_text = b"".join(stderr_chunks).decode("utf-8", errors="replace").strip()
+
+    if timed_out:
+        raise RuntimeError(f"Timeout ({timeout}s) ao verificar saída em N={perf_n}")
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"Erro de execução (exit {proc.returncode}) ao verificar saída em N={perf_n}: "
+            f"{stderr_text[:200]}"
+        )
+
+    return {
+        "sha256": hasher.hexdigest(),
+        "bytes": total_bytes,
+        "elapsed_s": round(elapsed_s, 4),
+        "returncode": proc.returncode,
+    }
+
+
+def verify_perf_outputs_sha256(
+    problema: str,
+    perf_n: str,
+    run_cmds: dict[str, list[str]],
+    reference_name: str | None = None,
+    reference_cmd: list[str] | None = None,
+    timeout: float = 300.0,
+) -> dict[str, Any]:
+    """
+    Verifica a corretude de todos os candidatos no próprio `N` de desempenho
+    comparando o SHA-256 em streaming de cada saída contra a implementação de referência.
+
+    Executa fora da janela cronometrada/energética do CodeCarbon.
+    """
+    if not run_cmds:
+        raise ValueError("run_cmds não pode estar vazio")
+
+    binary = vc.VALIDACAO.get(problema, {}).get("tool") == "cmp"
+    results: dict[str, dict[str, Any]] = {}
+
+    if reference_cmd is not None:
+        ref_label = reference_name or "external_reference"
+        ref_info = compute_command_output_sha256(
+            reference_cmd, perf_n, binary=binary, timeout=timeout
+        )
+    else:
+        if reference_name is not None:
+            if reference_name not in run_cmds:
+                raise ValueError(
+                    f"Referência '{reference_name}' não encontrada entre os candidatos: "
+                    f"{list(run_cmds)}"
+                )
+            ref_label = reference_name
+        elif "baseline" in run_cmds:
+            ref_label = "baseline"
+        else:
+            ref_label = next(iter(run_cmds))
+        ref_info = compute_command_output_sha256(
+            run_cmds[ref_label], perf_n, binary=binary, timeout=timeout
+        )
+        results[ref_label] = {**ref_info, "matches_reference": True}
+
+    ref_sha256 = ref_info["sha256"]
+    mismatches: list[str] = []
+
+    for name, cmd in run_cmds.items():
+        if name in results:
+            continue
+        info = compute_command_output_sha256(cmd, perf_n, binary=binary, timeout=timeout)
+        matches = info["sha256"] == ref_sha256
+        results[name] = {**info, "matches_reference": matches}
+        if not matches:
+            mismatches.append(
+                f"{name} (sha256={info['sha256'][:16]}..., bytes={info['bytes']} "
+                f"!= ref {ref_sha256[:16]}..., bytes={ref_info['bytes']})"
+            )
+
+    report = {
+        "problema": problema,
+        "perf_n": perf_n,
+        "mode": "binary" if binary else "text_lf_normalized",
+        "reference": ref_label,
+        "reference_sha256": ref_sha256,
+        "reference_bytes": ref_info["bytes"],
+        "all_match": len(mismatches) == 0,
+        "mismatches": mismatches,
+        "candidates": results,
+    }
+    return report
 
 
 def _default_codecarbon_tracker_factory(
@@ -320,6 +500,9 @@ def run_interleaved_measurement(
     batch_cooldown: float = 10.0,
     country_iso_code: str = "BRA",
     prevalidate_suite: str | None = "canonical",
+    verify_perf_output: bool = True,
+    reference_impl: str | None = None,
+    verify_timeout: float = 300.0,
     tracker_factory: Callable[..., Any] | None = None,
     telemetry_fn: Callable[[], dict[str, Any]] | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
@@ -353,6 +536,7 @@ def run_interleaved_measurement(
     impl_map = {i.name: i for i in impls}
     rows: list[dict[str, Any]] = []
     cc_raw_file = f"codecarbon_raw_{problema}.csv"
+    perf_verification: dict[str, Any] | None = None
 
     with tempfile.TemporaryDirectory(prefix="clbg_measure_") as workdir:
         build_dir = os.path.join(workdir, "build")
@@ -360,6 +544,47 @@ def run_interleaved_measurement(
             impl.name: prepare_run_command(impl, problema, build_dir)
             for impl in impls
         }
+
+        # 1.5) Validação exata por SHA-256 no próprio N de desempenho (fora da janela medida)
+        if verify_perf_output:
+            ref_name: str | None = None
+            ref_cmd: list[str] | None = None
+            if reference_impl:
+                if reference_impl in run_cmds:
+                    ref_name = reference_impl
+                elif os.path.isfile(reference_impl):
+                    ext_ref = os.path.splitext(reference_impl)[1].lstrip(".").lower()
+                    ref_cand = CandidateImpl(
+                        name="__external_ref__",
+                        src_path=os.path.abspath(reference_impl),
+                        ext=ext_ref,
+                    )
+                    ref_name = os.path.basename(reference_impl)
+                    ref_cmd = prepare_run_command(ref_cand, problema, build_dir)
+                else:
+                    raise ValueError(
+                        f"--reference-impl inválido: '{reference_impl}' não é nome de "
+                        f"candidato ({list(run_cmds)}) nem caminho de arquivo existente."
+                    )
+
+            perf_verification = verify_perf_outputs_sha256(
+                problema=problema,
+                perf_n=perf_n,
+                run_cmds=run_cmds,
+                reference_name=ref_name,
+                reference_cmd=ref_cmd,
+                timeout=verify_timeout,
+            )
+            verif_path = os.path.join(out_dir, f"verificacao_saida_perf_{problema}.json")
+            with open(verif_path, "w", encoding="utf-8") as f:
+                json.dump(perf_verification, f, indent=2, ensure_ascii=False)
+                f.write("\n")
+            if not perf_verification["all_match"]:
+                raise RuntimeError(
+                    f"Divergência de saída (SHA-256) em N={perf_n} para '{problema}' "
+                    f"contra referência '{perf_verification['reference']}': "
+                    + "; ".join(perf_verification["mismatches"])
+                )
 
         # 2) Warm-up descartado
         for impl in impls:
@@ -469,6 +694,18 @@ def run_interleaved_measurement(
         "batch_cooldown_s": batch_cooldown,
         "country_iso_code": country_iso_code,
         "prevalidate_suite": prevalidate_suite,
+        "verify_perf_output": verify_perf_output,
+        "perf_output_verification": (
+            {
+                "reference": perf_verification["reference"],
+                "reference_sha256": perf_verification["reference_sha256"],
+                "reference_bytes": perf_verification["reference_bytes"],
+                "mode": perf_verification["mode"],
+                "all_match": perf_verification["all_match"],
+            }
+            if perf_verification is not None
+            else None
+        ),
         "total_measured_runs": len(rows),
     }
     with open(os.path.join(out_dir, "config_medicao.json"), "w", encoding="utf-8") as f:
@@ -484,8 +721,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--impl",
         action="append",
-        required=True,
-        help="Candidato no formato nome=caminho (passe 2 ou mais vezes para intercalar)",
+        default=[],
+        help="Candidato no formato nome=caminho (passe 2 ou mais vezes, ou combine com --use-official-baseline)",
+    )
+    parser.add_argument(
+        "--use-official-baseline",
+        choices=("cpp", "java", "python"),
+        default="",
+        help=(
+            "Inclui automaticamente o baseline humano oficial em baselines-clbg/<problema>/ "
+            "para a linguagem indicada como candidato 'baseline'"
+        ),
     )
     parser.add_argument("--perf-n", default="", help="Valor de N para medição (padrão oficial CLBG)")
     parser.add_argument("--batches", type=int, default=3)
@@ -501,6 +747,29 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("all", "canonical", "none"),
         default="canonical",
     )
+    parser.add_argument(
+        "--verify-perf-output",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help=(
+            "Verifica a saída de todos os candidatos por SHA-256 em streaming no próprio N "
+            "de desempenho antes das medições de energia (padrão: ativado)"
+        ),
+    )
+    parser.add_argument(
+        "--reference-impl",
+        default="",
+        help=(
+            "Nome de um candidato em --impl ou caminho de arquivo externo usado como referência "
+            "de SHA-256 em N de desempenho (padrão: 'baseline' se presente, senão o 1º candidato)"
+        ),
+    )
+    parser.add_argument(
+        "--verify-timeout",
+        type=float,
+        default=300.0,
+        help="Timeout em segundos para a verificação SHA-256 no N de desempenho (padrão: 300)",
+    )
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--dry-run", action="store_true")
     return parser
@@ -509,7 +778,21 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    impls = [parse_impl_spec(s) for s in args.impl]
+    impls: list[CandidateImpl] = []
+    if args.use_official_baseline:
+        base_path = vc.get_baseline_path(args.problem, args.use_official_baseline)
+        if not os.path.isfile(base_path):
+            parser.error(f"Baseline oficial não encontrado: {base_path}")
+        impls.append(
+            CandidateImpl(
+                name="baseline",
+                src_path=os.path.abspath(base_path),
+                ext=vc.LANG_TO_EXT[args.use_official_baseline],
+            )
+        )
+    impls.extend(parse_impl_spec(s) for s in args.impl)
+    if not impls:
+        parser.error("Informe ao menos um --impl ou --use-official-baseline")
     perf_n = args.perf_n or DEFAULT_PERF_N[args.problem]
 
     if args.dry_run:
@@ -526,6 +809,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  Lotes x rodadas: {args.batches} x {args.runs_per_batch} ({len(schedule)} medições)")
         print(f"  Ordem / seed:    {args.order} / {args.seed}")
         print(f"  Warmup/cooldown: {args.warmup} / {args.cooldown}s (entre lotes: {args.batch_cooldown}s)")
+        print(f"  SHA-256 perf N:  {'sim' if args.verify_perf_output else 'nao'}")
         print(f"  Primeiras 6:     {[(e.batch, e.order_in_batch, e.candidate) for e in schedule[:6]]}")
         return 0
 
@@ -544,6 +828,9 @@ def main(argv: list[str] | None = None) -> int:
         batch_cooldown=args.batch_cooldown,
         country_iso_code=args.country,
         prevalidate_suite=suite,
+        verify_perf_output=args.verify_perf_output,
+        reference_impl=args.reference_impl or None,
+        verify_timeout=args.verify_timeout,
     )
     print(f"Medição concluída ({len(rows)} rodadas) -> {args.out_dir}")
     return 0

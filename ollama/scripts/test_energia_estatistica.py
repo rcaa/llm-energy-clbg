@@ -154,6 +154,13 @@ class TestInterleavedScheduleAndMeasurement(unittest.TestCase):
             self.assertGreater(rows[0]["gpu_energy"], 0)
             self.assertGreater(rows[0]["ram_energy"], 0)
 
+            verif_path = os.path.join(tmp, "verificacao_saida_perf_pidigits.json")
+            self.assertTrue(os.path.isfile(verif_path))
+            with open(verif_path, encoding="utf-8") as f:
+                verif = json.load(f)
+            self.assertTrue(verif["all_match"])
+            self.assertEqual(verif["reference"], "baseline")
+
             interleaved_csv = os.path.join(tmp, "medicoes_intercaladas_pidigits.csv")
             stats_csv = os.path.join(tmp, "stats.csv")
             latex_tex = os.path.join(tmp, "stats.tex")
@@ -173,6 +180,105 @@ class TestInterleavedScheduleAndMeasurement(unittest.TestCase):
                 tex = f.read()
             self.assertIn(r"\toprule", tex)
             self.assertIn("CPU energy (kWh)", tex)
+
+    def test_perf_sha256_streaming_crlf_binary_and_mismatch_abort(self):
+        import hashlib
+        import shutil
+        import sys
+
+        # 1) Testa normalização CRLF -> LF na fronteira exata de chunks pequenos (chunk_size=3)
+        crlf_cmd = [sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'ab\\r\\ncd\\r\\n')"]
+        lf_cmd = [sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'ab\\ncd\\n')"]
+        h_crlf = mei.compute_command_output_sha256(crlf_cmd, "0", binary=False, chunk_size=3)
+        h_lf = mei.compute_command_output_sha256(lf_cmd, "0", binary=False, chunk_size=3)
+        self.assertEqual(h_crlf["sha256"], h_lf["sha256"])
+        self.assertEqual(h_crlf["sha256"], hashlib.sha256(b"ab\ncd\n").hexdigest())
+        # Em modo binário (cmp), CRLF e LF devem produzir hashes distintos
+        h_bin_crlf = mei.compute_command_output_sha256(crlf_cmd, "0", binary=True, chunk_size=3)
+        h_bin_lf = mei.compute_command_output_sha256(lf_cmd, "0", binary=True, chunk_size=3)
+        self.assertNotEqual(h_bin_crlf["sha256"], h_bin_lf["sha256"])
+
+        # 2) Testa paridade cross-language por SHA-256 em mandelbrot (binário) e spectral-norm (texto)
+        if shutil.which("g++"):
+            with tempfile.TemporaryDirectory() as tmp:
+                for prob, test_n in (("mandelbrot", "64"), ("spectral-norm", "50")):
+                    cmds = {
+                        "baseline": mei.prepare_run_command(
+                            mei.CandidateImpl("baseline", vc.get_baseline_path(prob, "cpp"), "cpp"),
+                            prob,
+                            os.path.join(tmp, f"build_{prob}_cpp"),
+                        ),
+                        "py_baseline": mei.prepare_run_command(
+                            mei.CandidateImpl("py_baseline", vc.get_baseline_path(prob, "python"), "py"),
+                            prob,
+                            os.path.join(tmp, f"build_{prob}_py"),
+                        ),
+                    }
+                    rep = mei.verify_perf_outputs_sha256(prob, test_n, cmds)
+                    self.assertTrue(rep["all_match"], f"Divergência SHA-256 em {prob}: {rep}")
+
+        # 3) Candidato que passa na pré-validação (N=1,10,100), mas falha no N de desempenho (N=120):
+        #    run_interleaved_measurement deve abortar ANTES de chamar o tracker de energia!
+        tracker_calls = 0
+
+        def counting_factory(project_name, country_iso_code, output_dir, output_file):
+            nonlocal tracker_calls
+            tracker_calls += 1
+            return _FakeTracker(project_name)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base_py = vc.get_baseline_path("spectral-norm", "python")
+            with open(base_py, encoding="utf-8") as f:
+                good_src = f.read()
+            bad_at_perf_n = os.path.join(tmp, "bad_perf.py")
+            with open(bad_at_perf_n, "w", encoding="utf-8") as f:
+                f.write(
+                    "import sys\n"
+                    "if int(sys.argv[1]) > 100:\n"
+                    "    print('0.000000000')\n"
+                    "    raise SystemExit(0)\n"
+                    + good_src
+                )
+
+            out_dir = os.path.join(tmp, "meas_out")
+            with self.assertRaises(RuntimeError) as ctx:
+                mei.run_interleaved_measurement(
+                    problema="spectral-norm",
+                    impls=[
+                        mei.CandidateImpl("baseline", base_py, "py"),
+                        mei.CandidateImpl("buggy_perf", bad_at_perf_n, "py"),
+                    ],
+                    perf_n="120",
+                    out_dir=out_dir,
+                    batches=1,
+                    runs_per_batch=1,
+                    warmup=0,
+                    cooldown=0,
+                    prevalidate_suite="all",
+                    verify_perf_output=True,
+                    tracker_factory=counting_factory,
+                    sleep_fn=lambda _: None,
+                )
+            self.assertIn("Divergência de saída (SHA-256)", str(ctx.exception))
+            self.assertEqual(tracker_calls, 0)
+            with open(os.path.join(out_dir, "verificacao_saida_perf_spectral-norm.json"), encoding="utf-8") as f:
+                verif = json.load(f)
+            self.assertFalse(verif["all_match"])
+            self.assertFalse(verif["candidates"]["buggy_perf"]["matches_reference"])
+
+        # 4) Testa CLI --use-official-baseline + --dry-run
+        stdout = io.StringIO()
+        with patch("sys.stdout", stdout):
+            rc = mei.main([
+                "--problem", "spectral-norm",
+                "--use-official-baseline", "python",
+                "--impl", f"cand={vc.get_baseline_path('spectral-norm', 'python')}",
+                "--out-dir", "unused_dry_run",
+                "--dry-run",
+            ])
+        self.assertEqual(rc, 0)
+        self.assertIn("['baseline', 'cand']", stdout.getvalue())
+        self.assertIn("SHA-256 perf N:  sim", stdout.getvalue())
 
 
 class TestEnergyDecompositionAndInferenceTracking(unittest.TestCase):
