@@ -27,6 +27,18 @@ class TestPreparePrompt(unittest.TestCase):
         self.assertIn("### Variable Values", user)
         self.assertIn("Output Instructions:", user)
 
+    def test_strips_unclosed_think_and_keeps_prompt_without_header(self):
+        raw = "Implement binary trees in C++.\n<think>unfinished internal monologue"
+        system, user = ec.prepare_prompt(raw, "c++")
+        self.assertIn("C++", system)
+        self.assertIn("```cpp", system)
+        self.assertTrue(user.startswith("Implement binary trees in C++."))
+        self.assertNotIn("unfinished internal monologue", user)
+
+    def test_normalize_lang_rejects_unknown_language(self):
+        with self.assertRaises(ValueError):
+            ec.normalize_lang("rust")
+
 
 class TestExtractCode(unittest.TestCase):
     def test_ignores_think_block_and_picks_target_language_over_bash(self):
@@ -63,6 +75,18 @@ class TestExtractCode(unittest.TestCase):
         self.assertIn("#include <iostream>", res.code)
         self.assertIn("int main", res.code)
 
+    def test_handles_info_string_with_attributes(self):
+        resp = (
+            '```python3 title="pidigits.py"\n'
+            "import sys\n"
+            "print(int(sys.argv[1]))\n"
+            "```\n"
+        )
+        res = ec.extract_code(resp, "python")
+        self.assertEqual(res.status, "ok")
+        self.assertEqual(res.method, "fenced_lang_match")
+        self.assertEqual(res.selected_block_lang, "python3")
+
     def test_handles_indented_fence_and_dedents_python(self):
         resp = (
             "1. Solution:\n"
@@ -97,30 +121,73 @@ class TestExtractCode(unittest.TestCase):
         self.assertEqual(res.status, "ok")
         self.assertIn("public class Main", res.code)
 
-    def test_accepts_raw_code_without_fences(self):
-        resp = (
-            "import sys\n"
-            "n = int(sys.argv[1])\n"
-            "for i in range(n):\n"
-            "    print(i)\n"
+    def test_handles_untagged_fenced_block_for_cpp_and_java(self):
+        cpp_resp = (
+            "Solution:\n```\n#include <iostream>\nint main() {\n"
+            "    std::cout << 42 << std::endl;\n    return 0;\n}\n```\n"
         )
-        res = ec.extract_code(resp, "python")
-        self.assertEqual(res.status, "ok")
-        self.assertEqual(res.method, "raw_code")
-        self.assertIn("import sys", res.code)
+        res_cpp = ec.extract_code(cpp_resp, "cpp")
+        self.assertEqual(res_cpp.status, "ok")
+        self.assertEqual(res_cpp.method, "fenced_untagged")
 
-    def test_rejects_markdown_prose_only(self):
-        # Caso real observado em stable-code-3b e codegemma-7b
+        java_resp = (
+            "Solution:\n```\npublic class App {\n"
+            "    public static void main(String[] args) {\n"
+            "        System.out.println(42);\n    }\n}\n```\n"
+        )
+        res_java = ec.extract_code(java_resp, "java")
+        self.assertEqual(res_java.status, "ok")
+        self.assertEqual(res_java.method, "fenced_untagged")
+
+    def test_accepts_raw_code_without_fences_for_all_languages(self):
+        py_resp = "import sys\nn = int(sys.argv[1])\nfor i in range(n):\n    print(i)\n"
+        cpp_resp = (
+            "#include <iostream>\nint main(int argc, char** argv) {\n"
+            "    std::cout << argc << std::endl;\n    return 0;\n}\n"
+        )
+        java_resp = (
+            "import java.util.*;\npublic class Main {\n"
+            "    public static void main(String[] args) {\n"
+            "        System.out.println(args.length);\n    }\n}\n"
+        )
+        for lang, code in (("python", py_resp), ("cpp", cpp_resp), ("java", java_resp)):
+            res = ec.extract_code(code, lang)
+            self.assertEqual(res.status, "ok", f"Falhou para {lang}")
+            self.assertEqual(res.method, "raw_code")
+
+    def test_rejects_markdown_prose_only_and_utility_only_blocks(self):
         prose = (
             "**Chain-of-Thought Reasoning**\n\n"
             "1. **Understanding the Problem**: Read `N` from argv.\n"
             "2. **Parameter Calculation**: Determine `min_depth` and `max_depth`.\n"
             "3. **Output Formatting**: Match `diff output.txt reference.txt`.\n"
         )
-        for lang in ("cpp", "java", "python"):
-            res = ec.extract_code(prose, lang)
-            self.assertEqual(res.status, "no_code_found", f"Falhou para {lang}")
-            self.assertEqual(res.method, "none")
+        bash_only = "Run:\n```bash\ng++ -O2 prog.cpp -o prog && ./prog 10\n```\n"
+        for text in (prose, bash_only):
+            for lang in ("cpp", "java", "python"):
+                res = ec.extract_code(text, lang)
+                self.assertEqual(res.status, "no_code_found", f"Falhou para {lang}")
+                self.assertEqual(res.method, "none")
+
+    def test_cli_build_request(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prompt_path = os.path.join(tmp, "prompt.txt")
+            with open(prompt_path, "w", encoding="utf-8") as f:
+                f.write("<think>draft</think>\n### Prompt Structure\nSolve fasta.\n")
+            stdout = io.StringIO()
+            with patch("sys.stdout", stdout):
+                rc = ec.main([
+                    "build-request",
+                    "--model", "llama3.1-8b-temp0",
+                    "--lang", "cpp",
+                    "--prompt-file", prompt_path,
+                ])
+            self.assertEqual(rc, 0)
+            payload = json.loads(stdout.getvalue())
+            self.assertEqual(payload["model"], "llama3.1-8b-temp0")
+            self.assertFalse(payload["stream"])
+            self.assertIn("C++", payload["system"])
+            self.assertTrue(payload["prompt"].startswith("### Prompt Structure"))
 
     def test_cli_process_response_saves_raw_and_meta(self):
         api_payload = json.dumps({
@@ -166,7 +233,8 @@ class TestExtractCode(unittest.TestCase):
             code_out = os.path.join(tmp, "pidigits.py")
             raw_out = os.path.join(tmp, "pidigits.raw.txt")
             meta_out = os.path.join(tmp, "pidigits.meta.json")
-            with patch("sys.stdin", io.StringIO(api_payload)):
+            stderr = io.StringIO()
+            with patch("sys.stdin", io.StringIO(api_payload)), patch("sys.stderr", stderr):
                 rc = ec.main([
                     "process-response",
                     "--lang", "python",
@@ -175,15 +243,50 @@ class TestExtractCode(unittest.TestCase):
                     "--meta-out", meta_out,
                 ])
             self.assertEqual(rc, 0)
+            self.assertIn("[AVISO]", stderr.getvalue())
             with open(code_out, encoding="utf-8") as f:
                 written = f.read()
             self.assertIn("EXTRACTION_FAILED:", written)
-            # Garante que nao gera falso positivo sintatico no py_compile
             with self.assertRaises(SyntaxError):
                 compile(written, code_out, "exec")
             with open(meta_out, encoding="utf-8") as f:
                 meta = json.load(f)
             self.assertEqual(meta["extraction_status"], "no_code_found")
+
+    def test_cli_process_response_errors_on_invalid_json_or_api_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code_out = os.path.join(tmp, "out.py")
+            for bad_input in ("not json", json.dumps({"error": "model not found"})):
+                stderr = io.StringIO()
+                with patch("sys.stdin", io.StringIO(bad_input)), patch("sys.stderr", stderr):
+                    rc = ec.main([
+                        "process-response",
+                        "--lang", "python",
+                        "--code-out", code_out,
+                    ])
+                self.assertEqual(rc, 1)
+                self.assertIn("ERRO", stderr.getvalue())
+
+    def test_cli_reextract_from_raw_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw_in = os.path.join(tmp, "pidigits.raw.txt")
+            code_out = os.path.join(tmp, "pidigits.py")
+            meta_out = os.path.join(tmp, "pidigits.meta.json")
+            with open(raw_in, "w", encoding="utf-8") as f:
+                f.write("Intro\n```python\nimport sys\nprint(sys.argv[1])\n```\n")
+            rc = ec.main([
+                "reextract",
+                "--lang", "python",
+                "--raw-in", raw_in,
+                "--code-out", code_out,
+                "--meta-out", meta_out,
+            ])
+            self.assertEqual(rc, 0)
+            with open(code_out, encoding="utf-8") as f:
+                self.assertEqual(f.read().strip(), "import sys\nprint(sys.argv[1])")
+            with open(meta_out, encoding="utf-8") as f:
+                meta = json.load(f)
+            self.assertEqual(meta["extraction_status"], "ok")
 
 
 if __name__ == "__main__":

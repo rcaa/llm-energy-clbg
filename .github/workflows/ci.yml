@@ -1,0 +1,105 @@
+name: CI - Code Extraction & Pipeline Tests
+
+on:
+  push:
+    branches:
+      - main
+      - "feat/**"
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.12"]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Check Bash script syntax
+        shell: bash
+        run: |
+          bash -n ollama/gera_codigo.sh
+          bash -n ollama/gera_prompts.sh
+
+      - name: Check Python script syntax
+        shell: bash
+        run: |
+          python -m py_compile \
+            ollama/scripts/extrair_codigo.py \
+            ollama/scripts/test_extrair_codigo.py \
+            ollama/scripts/test_gera_codigo_e2e.py \
+            ollama/scripts/validar_codigo.py \
+            ollama/atualiza_aprovados.py
+
+      - name: Run unit and end-to-end tests
+        shell: bash
+        run: |
+          python -m unittest discover -s ollama/scripts -p "test_*.py" -v
+
+      - name: Smoke test against repository artifacts
+        shell: bash
+        run: |
+          python - <<'EOF'
+          import json
+          import subprocess
+          import sys
+
+          extractor = "ollama/scripts/extrair_codigo.py"
+
+          # 1) build-request em prompt real aprovado
+          proc = subprocess.run(
+              [
+                  sys.executable,
+                  extractor,
+                  "build-request",
+                  "--model",
+                  "codegemma-7b-temp0",
+                  "--lang",
+                  "python",
+                  "--prompt-file",
+                  "ollama/outputs/pidigits/ministral-3.3b/cot/temp_0/python.txt",
+              ],
+              capture_output=True,
+              text=True,
+              check=True,
+          )
+          req = json.loads(proc.stdout)
+          assert req["model"] == "codegemma-7b-temp0"
+          assert req["stream"] is False
+          assert "Python" in req["system"]
+          assert req["prompt"].startswith("### Prompt Structure")
+
+          # 2) Detecção de prosa pura vs código válido em artefatos reais
+          sys.path.insert(0, "ollama/scripts")
+          import extrair_codigo as ec
+
+          with open(
+              "ollama/codigo-final/pidigits/codegemma-7b/cot/temp_0/pidigits.cpp",
+              encoding="utf-8",
+          ) as f:
+              res_prose = ec.extract_code(f.read(), "cpp")
+          assert res_prose.status == "no_code_found", f"Esperado no_code_found, obtido {res_prose}"
+
+          with open(
+              "ollama/codigo-final/pidigits/codegemma-7b/cot/temp_0/pidigits.py",
+              encoding="utf-8",
+          ) as f:
+              res_valid = ec.extract_code(f.read(), "python")
+          assert res_valid.status == "ok", f"Esperado ok, obtido {res_valid}"
+          assert res_valid.method == "raw_code"
+
+          print("Smoke tests OK!")
+          EOF

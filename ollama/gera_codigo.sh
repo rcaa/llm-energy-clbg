@@ -44,8 +44,10 @@ EXTRATOR="scripts/extrair_codigo.py"
 PROMPTS_DIR="outputs/${PROBLEMA}/${MODELO_PROMPT}"
 OUT_ROOT="codigo-final/${PROBLEMA}/${MODELO_CODIGO}"
 APROVADOS="prompts-aprovados/${PROBLEMA}/${MODELO_PROMPT}.txt"
-API="http://localhost:11434/api/generate"
-API_TAGS="http://localhost:11434/api/tags"
+OLLAMA_HOST="${OLLAMA_HOST:-http://localhost:11434}"
+OLLAMA_HOST="${OLLAMA_HOST%/}"
+API="${OLLAMA_HOST}/api/generate"
+API_TAGS="${OLLAMA_HOST}/api/tags"
 
 [ -f "$APROVADOS" ] || { echo "ERRO: lista de aprovados nao existe: $APROVADOS"; exit 1; }
 
