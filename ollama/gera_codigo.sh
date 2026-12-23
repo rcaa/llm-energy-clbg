@@ -10,6 +10,8 @@
 #             (um combo por linha, no formato: <estrategia>/<temp>/<linguagem>)
 # Le o prompt: outputs/<problema>/<modelo_prompt>/<combo>.txt
 # Salva:       codigo-final/<problema>/<modelo_codigo>/<combo_dir>/<problema>.<ext>
+#              codigo-final/<problema>/<modelo_codigo>/<combo_dir>/<problema>.raw.txt
+#              codigo-final/<problema>/<modelo_codigo>/<combo_dir>/<problema>.meta.json
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -23,12 +25,42 @@ PROBLEMA="$1"
 MODELO_PROMPT="$2"
 MODELO_CODIGO="$3"
 
+# Aceita tanto nome com hifen quanto com dois-pontos (ex.: llama3.1:8b -> llama3.1-8b)
+MODELO_CODIGO="${MODELO_CODIGO//:/-}"
+
+# Detecta interpretador Python funcional (compativel com Linux e Windows Git Bash)
+if command -v python3 >/dev/null 2>&1 && python3 -c "import sys" >/dev/null 2>&1; then
+  PYTHON_BIN="python3"
+elif command -v python >/dev/null 2>&1 && python -c "import sys" >/dev/null 2>&1; then
+  PYTHON_BIN="python"
+else
+  echo "ERRO: Python 3 nao encontrado no PATH."
+  exit 1
+fi
+
+EXTRATOR="scripts/extrair_codigo.py"
+[ -f "$EXTRATOR" ] || { echo "ERRO: extrator nao encontrado: $EXTRATOR"; exit 1; }
+
 PROMPTS_DIR="outputs/${PROBLEMA}/${MODELO_PROMPT}"
 OUT_ROOT="codigo-final/${PROBLEMA}/${MODELO_CODIGO}"
 APROVADOS="prompts-aprovados/${PROBLEMA}/${MODELO_PROMPT}.txt"
 API="http://localhost:11434/api/generate"
+API_TAGS="http://localhost:11434/api/tags"
 
 [ -f "$APROVADOS" ] || { echo "ERRO: lista de aprovados nao existe: $APROVADOS"; exit 1; }
+
+# Confere que o Ollama esta ativo e os modelos -temp0/-temp07 existem antes de comecar
+INSTALADOS="$(curl -sf "$API_TAGS" \
+  | "$PYTHON_BIN" -c "import json,sys; print('\n'.join(m['name'].split(':')[0] for m in json.load(sys.stdin)['models']))")" \
+  || { echo "ERRO: Ollama nao respondeu em ${API_TAGS}"; exit 1; }
+
+for m in "${MODELO_CODIGO}-temp0" "${MODELO_CODIGO}-temp07"; do
+  grep -qxF "$m" <<< "$INSTALADOS" || {
+    echo "ERRO: modelo nao instalado no Ollama: ${m}"
+    echo "Crie-o com: ollama create ${m} -f modelfiles/gera-codigo-final/${MODELO_CODIGO}/Modelfile-${m##*-}"
+    exit 1
+  }
+done
 
 declare -A EXT=( [cpp]=cpp [java]=java [python]=py )
 
@@ -54,27 +86,21 @@ while read -r combo || [ -n "$combo" ]; do
   out_dir="${OUT_ROOT}/$(dirname "$combo")"
   mkdir -p "$out_dir"
   dst="${out_dir}/${PROBLEMA}.${ext}"
-
-  # Extracao tolerante: se o modelo usou o cabecalho "### Prompt Structure",
-  # corta o preambulo (ex.: bloco "Thinking..." do qwen3). Se nao usou os
-  # cabecalhos, manda o arquivo inteiro.
-  if grep -q "Prompt Structure" "$src"; then
-    prompt="$(sed -n '/Prompt Structure/,$p' "$src")"
-  else
-    prompt="$(cat "$src")"
-  fi
+  raw_dst="${out_dir}/${PROBLEMA}.raw.txt"
+  meta_dst="${out_dir}/${PROBLEMA}.meta.json"
 
   echo ">> ${combo}  ->  ${dst}  (${MODEL})"
 
-  resp="$(MODEL="$MODEL" python3 -c "import json,sys,os; print(json.dumps({'model':os.environ['MODEL'],'prompt':sys.stdin.read(),'stream':False}))" <<< "$prompt" \
-    | curl -s "$API" -d @- \
-    | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('response', d.get('error','')))")"
-
-  # extrai o 1o bloco de codigo (entre as cercas ```); se nao houver, usa tudo
-  code="$(printf '%s' "$resp" | awk '/^```/{c++; next} c==1')"
-  [ -z "$code" ] && code="$resp"
-
-  printf '%s\n' "$code" > "$dst"
+  "$PYTHON_BIN" "$EXTRATOR" build-request \
+    --model "$MODEL" \
+    --lang "$lang" \
+    --prompt-file "$src" \
+    | curl -sfS "$API" -d @- \
+    | "$PYTHON_BIN" "$EXTRATOR" process-response \
+      --lang "$lang" \
+      --code-out "$dst" \
+      --raw-out "$raw_dst" \
+      --meta-out "$meta_dst"
 done < "$APROVADOS"
 
 echo "OK. Codigo em ${OUT_ROOT}/"
