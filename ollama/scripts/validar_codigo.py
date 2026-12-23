@@ -8,7 +8,7 @@ Uso:
   python3 scripts/validar_codigo.py <problema> [<problema> ...]
   python3 scripts/validar_codigo.py --suite canonical pidigits
   python3 scripts/validar_codigo.py --check-env
-  ex: python3 scripts/validar_codigo.py binary-trees mandelbrot pidigits fasta
+  ex: python3 scripts/validar_codigo.py binary-trees mandelbrot pidigits fasta spectral-norm fannkuch-redux
 
 Parâmetros de validação (N, ferramenta de comparação, casos de borda e flags
 oficiais de compilação/execução) seguem as especificações do CLBG e os
@@ -66,6 +66,24 @@ VALIDACAO = {
         "edge_cases": [
             {"N": "25", "ref": os.path.join("edge-cases", "fasta-25.txt"), "desc": "linhas finais parciais"},
             {"N": "60", "ref": os.path.join("edge-cases", "fasta-60.txt"), "desc": "multiplos exatos de 60"},
+        ],
+    },
+    "spectral-norm": {
+        "N": "100",
+        "ref": "spectralnorm-output.txt",
+        "tool": "diff",
+        "edge_cases": [
+            {"N": "1", "ref": os.path.join("edge-cases", "spectral-norm-1.txt"), "desc": "matriz 1x1"},
+            {"N": "10", "ref": os.path.join("edge-cases", "spectral-norm-10.txt"), "desc": "N pequeno"},
+        ],
+    },
+    "fannkuch-redux": {
+        "N": "7",
+        "ref": "fannkuchredux-output.txt",
+        "tool": "diff",
+        "edge_cases": [
+            {"N": "4", "ref": os.path.join("edge-cases", "fannkuch-redux-4.txt"), "desc": "24 permutacoes"},
+            {"N": "8", "ref": os.path.join("edge-cases", "fannkuch-redux-8.txt"), "desc": "N par (40320 permutacoes)"},
         ],
     },
 }
@@ -613,7 +631,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "problemas",
         nargs="*",
-        help="Problemas CLBG a validar (ex.: binary-trees mandelbrot pidigits fasta)",
+        help="Problemas CLBG a validar (ex.: binary-trees mandelbrot pidigits fasta spectral-norm fannkuch-redux)",
     )
     args = parser.parse_args(argv)
 

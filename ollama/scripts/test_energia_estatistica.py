@@ -89,6 +89,8 @@ class TestInterleavedScheduleAndMeasurement(unittest.TestCase):
         impl = mei.parse_impl_spec("baseline=foo/bar.py")
         self.assertEqual(impl.name, "baseline")
         self.assertEqual(impl.ext, "py")
+        self.assertEqual(mei.DEFAULT_PERF_N.get("spectral-norm"), "5500")
+        self.assertEqual(mei.DEFAULT_PERF_N.get("fannkuch-redux"), "12")
         with self.assertRaises(ValueError):
             mei.parse_impl_spec("invalid_no_equals")
         with self.assertRaises(ValueError):

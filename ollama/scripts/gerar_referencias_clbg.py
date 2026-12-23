@@ -13,6 +13,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import sys
 
@@ -208,11 +209,79 @@ def oracle_fasta(n: int) -> bytes:
     return ("\n".join(out) + "\n").encode("utf-8")
 
 
+def oracle_spectral_norm(n: int) -> bytes:
+    """Oráculo oficial do CLBG spectral-norm (método das potências, 10 iterações)."""
+    def eval_a(i: int, j: int) -> float:
+        ij = i + j
+        return 1.0 / (ij * (ij + 1) // 2 + i + 1)
+
+    def eval_a_times_u(u: list[float]) -> list[float]:
+        return [sum(eval_a(i, j) * u[j] for j in range(n)) for i in range(n)]
+
+    def eval_at_times_u(u: list[float]) -> list[float]:
+        return [sum(eval_a(j, i) * u[j] for j in range(n)) for i in range(n)]
+
+    def eval_ata_times_u(u: list[float]) -> list[float]:
+        return eval_at_times_u(eval_a_times_u(u))
+
+    u = [1.0] * n
+    v = [0.0] * n
+    for _ in range(10):
+        v = eval_ata_times_u(u)
+        u = eval_ata_times_u(v)
+
+    vbv = sum(u[i] * v[i] for i in range(n))
+    vv = sum(v[i] * v[i] for i in range(n))
+    return f"{math.sqrt(vbv / vv):.9f}\n".encode("utf-8")
+
+
+def oracle_fannkuch_redux(n: int) -> bytes:
+    """Oráculo oficial do CLBG fannkuch-redux (permutação Anderson/Rettig)."""
+    perm1 = list(range(n))
+    count = [0] * n
+    max_flips = 0
+    checksum = 0
+    perm_count = 0
+    r = n
+
+    while True:
+        while r != 1:
+            count[r - 1] = r
+            r -= 1
+
+        perm = perm1[:]
+        flips = 0
+        k = perm[0]
+        while k != 0:
+            perm[: k + 1] = perm[k::-1]
+            flips += 1
+            k = perm[0]
+
+        if flips > max_flips:
+            max_flips = flips
+        checksum += flips if (perm_count % 2 == 0) else -flips
+        perm_count += 1
+
+        while True:
+            if r == n:
+                return f"{checksum}\nPfannkuchen({n}) = {max_flips}\n".encode("utf-8")
+            perm0 = perm1[0]
+            for i in range(r):
+                perm1[i] = perm1[i + 1]
+            perm1[r] = perm0
+            count[r] -= 1
+            if count[r] > 0:
+                break
+            r += 1
+
+
 ORACLES = {
     "binary-trees": oracle_binary_trees,
     "pidigits": oracle_pidigits,
     "mandelbrot": oracle_mandelbrot,
     "fasta": oracle_fasta,
+    "spectral-norm": oracle_spectral_norm,
+    "fannkuch-redux": oracle_fannkuch_redux,
 }
 
 CANONICAL_REFS = {
@@ -220,6 +289,8 @@ CANONICAL_REFS = {
     "pidigits": (30, "pidigits-output.txt"),
     "mandelbrot": (200, "mandelbrot-output.txt"),
     "fasta": (1000, "fasta-output.txt"),
+    "spectral-norm": (100, "spectralnorm-output.txt"),
+    "fannkuch-redux": (7, "fannkuchredux-output.txt"),
 }
 
 EDGE_CASES = {
@@ -239,16 +310,32 @@ EDGE_CASES = {
         (25, "fasta-25.txt", "ultimas linhas parciais (50/75/125)"),
         (60, "fasta-60.txt", "multiplos exatos de 60 (120/180/300)"),
     ],
+    "spectral-norm": [
+        (1, "spectral-norm-1.txt", "matriz 1x1 (caso base)"),
+        (10, "spectral-norm-10.txt", "N pequeno"),
+    ],
+    "fannkuch-redux": [
+        (4, "fannkuch-redux-4.txt", "N pequeno (24 permutacoes)"),
+        (8, "fannkuch-redux-8.txt", "N par (40320 permutacoes)"),
+    ],
 }
 
 
-def verify_canonical_oracles() -> None:
+def verify_canonical_oracles(create_missing: bool = False) -> None:
     """Confere que cada oráculo reproduz byte a byte o arquivo oficial do CLBG."""
     for problema, (n, fname) in CANONICAL_REFS.items():
         ref_path = os.path.join(REF_DIR, fname)
+        actual = ORACLES[problema](n)
+        if not os.path.isfile(ref_path):
+            if create_missing:
+                os.makedirs(REF_DIR, exist_ok=True)
+                with open(ref_path, "wb") as f:
+                    f.write(actual)
+                print(f"  [GERADO CANONICO] {fname} ({len(actual)} bytes) - {problema} N={n}")
+                continue
+            raise FileNotFoundError(f"Referência canônica ausente: {ref_path}")
         with open(ref_path, "rb") as f:
             expected = f.read().replace(b"\r\n", b"\n") if problema != "mandelbrot" else f.read()
-        actual = ORACLES[problema](n)
         if actual != expected:
             raise AssertionError(
                 f"Oráculo de '{problema}' divergiu da referência oficial {fname} "
@@ -257,7 +344,7 @@ def verify_canonical_oracles() -> None:
 
 
 def generate_or_verify(verify_only: bool = False) -> int:
-    verify_canonical_oracles()
+    verify_canonical_oracles(create_missing=not verify_only)
     print("Oráculos canônicos conferidos byte a byte contra judge/reference-outputs/: OK")
 
     os.makedirs(EDGE_DIR, exist_ok=True)

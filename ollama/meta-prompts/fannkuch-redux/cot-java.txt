@@ -1,0 +1,88 @@
+You will generate a prompt for an LLM to implement the fannkuch-redux
+problem from the Computer Language Benchmarks Game in Java code.
+
+Problem description:
+- Indexed-access to a tiny integer-sequence: generate all N! permutations of
+  0..N-1 in the exact Anderson/Rettig order specified by the CLBG, counting
+  pancake prefix-reversals (flips) for each permutation.
+- Compute both the alternating checksum and the maximum number of flips across
+  all N! permutations.
+- The output must be identical to the reference when validated with:
+  diff output.txt reference.txt for N=7.
+
+Algorithm requirements:
+- Receive integer N (N >= 1) as a command-line argument.
+- Pancake flip operation for a permutation p (0-based elements 0..N-1):
+  - Copy p into a working array q.
+  - While q[0] != 0:
+      let k = q[0]
+      reverse q[0..k] in place (inclusive)
+      increment flips
+- Exact permutation generation order (Anderson/Rettig / CLBG standard):
+  - Initialize perm1 = [0, 1, ..., N-1], count[0..N-1], r = N, permCount = 0,
+    maxFlips = 0, checksum = 0.
+  - Loop:
+      1. While r != 1:
+           count[r - 1] = r
+           r = r - 1
+      2. Compute flips for perm1 (if perm1[0] != 0, copy perm1 to perm and count
+         prefix reversals until perm[0] == 0; otherwise flips = 0).
+      3. Update maxFlips = max(maxFlips, flips).
+      4. Update alternating checksum:
+           if permCount is even: checksum += flips
+           else:                 checksum -= flips
+      5. Advance to the next permutation:
+           loop:
+             if r == N: finished (stop and print checksum and maxFlips)
+             rotate perm1[0..r] left by 1 position
+               (perm0 = perm1[0]; shift perm1[i] = perm1[i+1] for i = 0..r-1; perm1[r] = perm0)
+             count[r] = count[r] - 1
+             if count[r] > 0: break
+             r = r + 1
+      6. permCount = permCount + 1
+- IMPORTANT: The alternating sign in checksum depends on generating
+  permutations in this exact order; using lexicographic order produces an
+  incorrect checksum.
+
+Output format:
+- Print exactly two lines to stdout:
+    <checksum>
+    Pfannkuchen(<N>) = <maxFlips>
+- Example for N=7:
+    228
+    Pfannkuchen(7) = 16
+- Write only these two lines to stdout
+
+You will generate a prompt using the Chain-of-Thought Prompting
+technique. Definition: chain-of-thought prompts encourage the model
+to decompose the problem into intermediate reasoning steps before
+producing the final response. The model is guided to "think out loud",
+describing its reasoning step by step before generating the code.
+
+The generated prompt must ensure that the Java code that the target
+LLM will produce:
+- Is implemented in Java
+- Receives N as a command-line argument
+- Generates all N! permutations in the exact Anderson/Rettig order defined above
+- Computes the exact alternating checksum and maximum pancake flips
+- Prints the two output lines in the exact format specified above
+- Produces output validatable with diff for N=7
+
+IMPORTANT: Your output must be only the generated prompt text, ready
+to be sent to another LLM. Do not generate Java code. Do not include
+your reasoning or thinking process.
+
+Structure your output using exactly these four sections:
+
+### Prompt Structure
+[The actual prompt text that will be sent to the target LLM]
+
+### Key Requirements
+[A bullet list of the critical constraints the generated prompt must enforce]
+
+### Variable Values
+[The full list of algorithm parameters with their exact values]
+
+### Notes
+[Any relevant observations about this specific prompt, such as known
+risks of ambiguity or expected model behavior]

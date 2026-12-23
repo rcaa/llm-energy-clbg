@@ -1,0 +1,131 @@
+You will generate a prompt for an LLM to implement the fannkuch-redux
+problem from the Computer Language Benchmarks Game in Python code.
+
+Problem description:
+- Indexed-access to a tiny integer-sequence: generate all N! permutations of
+  0..N-1 in the exact Anderson/Rettig order specified by the CLBG, counting
+  pancake prefix-reversals (flips) for each permutation.
+- Compute both the alternating checksum and the maximum number of flips across
+  all N! permutations.
+- The output must be identical to the reference when validated with:
+  diff output.txt reference.txt for N=7.
+
+Algorithm requirements:
+- Receive integer N (N >= 1) as a command-line argument.
+- Pancake flip operation for a permutation p (0-based elements 0..N-1):
+  - Copy p into a working array q.
+  - While q[0] != 0:
+      let k = q[0]
+      reverse q[0..k] in place (inclusive)
+      increment flips
+- Exact permutation generation order (Anderson/Rettig / CLBG standard):
+  - Initialize perm1 = [0, 1, ..., N-1], count[0..N-1], r = N, permCount = 0,
+    maxFlips = 0, checksum = 0.
+  - Loop:
+      1. While r != 1:
+           count[r - 1] = r
+           r = r - 1
+      2. Compute flips for perm1 (if perm1[0] != 0, copy perm1 to perm and count
+         prefix reversals until perm[0] == 0; otherwise flips = 0).
+      3. Update maxFlips = max(maxFlips, flips).
+      4. Update alternating checksum:
+           if permCount is even: checksum += flips
+           else:                 checksum -= flips
+      5. Advance to the next permutation:
+           loop:
+             if r == N: finished (stop and print checksum and maxFlips)
+             rotate perm1[0..r] left by 1 position
+               (perm0 = perm1[0]; shift perm1[i] = perm1[i+1] for i = 0..r-1; perm1[r] = perm0)
+             count[r] = count[r] - 1
+             if count[r] > 0: break
+             r = r + 1
+      6. permCount = permCount + 1
+- IMPORTANT: The alternating sign in checksum depends on generating
+  permutations in this exact order; using lexicographic order (such as
+  itertools.permutations) produces an incorrect checksum.
+
+Output format:
+- Print exactly two lines to stdout:
+    <checksum>
+    Pfannkuchen(<N>) = <maxFlips>
+- Example for N=7:
+    228
+    Pfannkuchen(7) = 16
+- Write only these two lines to stdout
+
+Use the following code as a demonstration example in the generated prompt:
+
+Example code (binary-trees Python):
+
+# The Computer Language Benchmarks Game
+# contributed by Antoine Pitrou
+# modified by Dominique Wahli
+# modified by Heinrich Acker
+
+import sys
+
+def make_tree(depth):
+    if not depth: return None, None
+    depth -= 1
+    return make_tree(depth), make_tree(depth)
+
+def check_tree(node):
+    (left, right) = node
+    if not left: return 1
+    return 1 + check_tree(left) + check_tree(right)
+
+min_depth = 4
+max_depth = max(min_depth + 2, int(sys.argv[1]))
+stretch_depth = max_depth + 1
+
+print("stretch tree of depth %d\t check:" %
+    stretch_depth, check_tree(make_tree(stretch_depth)))
+
+long_lived_tree = make_tree(max_depth)
+iterations = 2**max_depth
+
+for depth in range(min_depth, stretch_depth, 2):
+    check = 0
+    for i in range(1, iterations + 1):
+        check += check_tree(make_tree(depth))
+    print("%d\t trees of depth %d\t check:" % (iterations, depth), check)
+    iterations //= 4
+
+print("long lived tree of depth %d\t check:" %
+    max_depth, check_tree(long_lived_tree))
+
+You will generate a prompt using the Few-Shot Prompting technique.
+Definition: few-shot prompts provide the model with one or more examples
+of similar solved problems before presenting the target problem. The
+examples demonstrate the expected style and structure of the response
+without specifying the content of the solution. The generated prompt
+must orient the model to extract from the example only the general
+structure (argument reading, multiple functions, output to stdout).
+
+The generated prompt must ensure that the Python code that the target
+LLM will produce:
+- Is implemented in Python
+- Receives N as a command-line argument
+- Generates all N! permutations in the exact Anderson/Rettig order defined above
+- Computes the exact alternating checksum and maximum pancake flips
+- Prints the two output lines in the exact format specified above
+- Produces output validatable with diff for N=7
+
+IMPORTANT: Your output must be only the generated prompt text, ready
+to be sent to another LLM. Do not generate Python code. Do not include
+your reasoning or thinking process.
+
+Structure your output using exactly these four sections:
+
+### Prompt Structure
+[The actual prompt text that will be sent to the target LLM]
+
+### Key Requirements
+[A bullet list of the critical constraints the generated prompt must enforce]
+
+### Variable Values
+[The full list of algorithm parameters with their exact values]
+
+### Notes
+[Any relevant observations about this specific prompt, such as known
+risks of ambiguity or expected model behavior]

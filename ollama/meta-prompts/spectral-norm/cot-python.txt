@@ -1,0 +1,67 @@
+You will generate a prompt for an LLM to implement the spectral-norm
+problem from the Computer Language Benchmarks Game in Python code.
+
+Problem description:
+- Calculate an eigenvalue using the power method for an infinite matrix A
+  whose entries are defined by A(i, j) = 1 / ((i + j) * (i + j + 1) / 2 + i + 1).
+- The output must be identical to the reference when validated with:
+  diff output.txt reference.txt for N=100.
+
+The following parameters must be used exactly as given:
+- Matrix dimension N received as a command-line argument (0-based indices 0 <= i, j < N)
+- Matrix entry formula (0-based):
+    eval_A(i, j) = 1.0 / ((i + j) * (i + j + 1) // 2 + i + 1)
+  where (i + j) * (i + j + 1) // 2 uses integer division
+- Matrix-vector multiplications:
+    (A * u)[i]   = sum_{j=0}^{N-1} eval_A(i, j) * u[j]
+    (A^T * u)[i] = sum_{j=0}^{N-1} eval_A(j, i) * u[j]
+    (A^T A * u)  = A^T * (A * u)
+- Power method initialization and iterations:
+    Initialize vector u of length N with all elements equal to 1.0
+    Repeat exactly 10 times:
+      v = A^T A * u
+      u = A^T A * v
+- Final eigenvalue approximation:
+    vBv = sum_{i=0}^{N-1} u[i] * v[i]
+    vv  = sum_{i=0}^{N-1} v[i] * v[i]
+    result = sqrt(vBv / vv)
+- Use 64-bit IEEE 754 floating-point arithmetic (Python float)
+
+Output format:
+- Print a single line containing result formatted to exactly 9 decimal places (%.9f)
+- Example for N=100: 1.274219991
+- Write only the formatted number followed by a newline to stdout
+
+You will generate a prompt using the Chain-of-Thought Prompting
+technique. Definition: chain-of-thought prompts encourage the model
+to decompose the problem into intermediate reasoning steps before
+producing the final response. The model is guided to "think out loud",
+describing its reasoning step by step before generating the code.
+
+The generated prompt must ensure that the Python code that the target
+LLM will produce:
+- Is implemented in Python
+- Receives N as a command-line argument
+- Uses the exact eval_A(i, j) formula with 0-based indexing and double precision
+- Performs exactly 10 iterations of v = A^T A * u followed by u = A^T A * v
+- Prints sqrt(vBv / vv) formatted to 9 decimal places (%.9f) to stdout
+- Produces output validatable with diff for N=100
+
+IMPORTANT: Your output must be only the generated prompt text, ready
+to be sent to another LLM. Do not generate Python code. Do not include
+your reasoning or thinking process.
+
+Structure your output using exactly these four sections:
+
+### Prompt Structure
+[The actual prompt text that will be sent to the target LLM]
+
+### Key Requirements
+[A bullet list of the critical constraints the generated prompt must enforce]
+
+### Variable Values
+[The full list of algorithm parameters with their exact values]
+
+### Notes
+[Any relevant observations about this specific prompt, such as known
+risks of ambiguity or expected model behavior]

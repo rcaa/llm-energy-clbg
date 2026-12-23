@@ -213,7 +213,14 @@ class TestMultiCaseEdgeValidation(unittest.TestCase):
         self.assertEqual(grc.generate_or_verify(verify_only=True), 0)
 
     def test_obter_casos_suites(self):
-        for problema in ("binary-trees", "mandelbrot", "pidigits", "fasta"):
+        for problema in (
+            "binary-trees",
+            "mandelbrot",
+            "pidigits",
+            "fasta",
+            "spectral-norm",
+            "fannkuch-redux",
+        ):
             canonical = vc.obter_casos(problema, suite="canonical")
             all_cases = vc.obter_casos(problema, suite="all")
             self.assertEqual(len(canonical), 1)
@@ -374,6 +381,125 @@ class TestMultiCaseEdgeValidation(unittest.TestCase):
         self.assertEqual(res.diff_correto, "nao")
         self.assertEqual(res.casos_aprovados_str, "2/3")
         self.assertTrue(any("N=60" in f for f in res.casos_falhos))
+
+    def test_spectral_norm_oracle_and_validation(self):
+        self.assertEqual(grc.oracle_spectral_norm(100), b"1.274219991\n")
+        self.assertEqual(grc.oracle_spectral_norm(1), b"1.000000000\n")
+
+        valid_code = (
+            "import math, sys\n"
+            "def eval_A(i, j):\n"
+            "    return 1.0 / ((i + j) * (i + j + 1) // 2 + i + 1)\n"
+            "def eval_A_times_u(u):\n"
+            "    n = len(u)\n"
+            "    return [sum(eval_A(i, j) * u[j] for j in range(n)) for i in range(n)]\n"
+            "def eval_At_times_u(u):\n"
+            "    n = len(u)\n"
+            "    return [sum(eval_A(j, i) * u[j] for j in range(n)) for i in range(n)]\n"
+            "def eval_AtA_times_u(u):\n"
+            "    return eval_At_times_u(eval_A_times_u(u))\n"
+            "n = int(sys.argv[1])\n"
+            "u = [1.0] * n\n"
+            "for _ in range(10):\n"
+            "    v = eval_AtA_times_u(u)\n"
+            "    u = eval_AtA_times_u(v)\n"
+            "vBv = sum(ui * vi for ui, vi in zip(u, v))\n"
+            "vv = sum(vi * vi for vi in v)\n"
+            "print(f'{math.sqrt(vBv / vv):.9f}')\n"
+        )
+        # Bug: hardcoded answer for N=100 fails N=1 and N=10
+        buggy_code = "print('1.274219991')\n"
+
+        casos = vc.obter_casos("spectral-norm", suite="all")
+        with tempfile.TemporaryDirectory() as tmp:
+            ok_src = os.path.join(tmp, "spectral-norm.py")
+            with open(ok_src, "w", encoding="utf-8") as f:
+                f.write(valid_code)
+            res_ok = vc.valida_casos("py", ok_src, casos, "diff", tmp, problema="spectral-norm")
+            self.assertEqual(res_ok.diff_correto, "sim", res_ok.motivo_falha)
+            self.assertEqual(res_ok.casos_aprovados_str, "3/3")
+
+            bad_src = os.path.join(tmp, "spectral-norm-bad.py")
+            with open(bad_src, "w", encoding="utf-8") as f:
+                f.write(buggy_code)
+            res_bad = vc.valida_casos("py", bad_src, casos, "diff", tmp, problema="spectral-norm")
+            self.assertEqual(res_bad.diff_correto, "nao")
+            self.assertEqual(res_bad.casos_aprovados_str, "1/3")
+            self.assertTrue(any("N=1" in f for f in res_bad.casos_falhos))
+            self.assertTrue(any("N=10" in f for f in res_bad.casos_falhos))
+
+    def test_fannkuch_redux_oracle_and_validation(self):
+        self.assertEqual(grc.oracle_fannkuch_redux(7), b"228\nPfannkuchen(7) = 16\n")
+        self.assertEqual(grc.oracle_fannkuch_redux(4), b"4\nPfannkuchen(4) = 4\n")
+
+        valid_code = (
+            "import sys\n"
+            "def fannkuch(n):\n"
+            "    perm1 = list(range(n))\n"
+            "    count = [0] * n\n"
+            "    max_flips = 0\n"
+            "    checksum = 0\n"
+            "    perm_count = 0\n"
+            "    r = n\n"
+            "    while True:\n"
+            "        while r != 1:\n"
+            "            count[r - 1] = r\n"
+            "            r -= 1\n"
+            "        flips = 0\n"
+            "        if perm1[0] != 0:\n"
+            "            perm = perm1[:]\n"
+            "            k = perm[0]\n"
+            "            while k != 0:\n"
+            "                perm[:k + 1] = perm[k::-1]\n"
+            "                flips += 1\n"
+            "                k = perm[0]\n"
+            "            if flips > max_flips:\n"
+            "                max_flips = flips\n"
+            "        checksum += flips if (perm_count & 1) == 0 else -flips\n"
+            "        while True:\n"
+            "            if r == n:\n"
+            "                return checksum, max_flips\n"
+            "            p0 = perm1[0]\n"
+            "            perm1[:r] = perm1[1:r + 1]\n"
+            "            perm1[r] = p0\n"
+            "            count[r] -= 1\n"
+            "            if count[r] > 0:\n"
+            "                break\n"
+            "            r += 1\n"
+            "        perm_count += 1\n"
+            "n = int(sys.argv[1])\n"
+            "chk, mf = fannkuch(n)\n"
+            "print(f'{chk}\\nPfannkuchen({n}) = {mf}')\n"
+        )
+        # Bug: usa itertools.permutations (ordem lexicografica -> checksum errado!)
+        buggy_lex_code = (
+            "import itertools, sys\n"
+            "n = int(sys.argv[1])\n"
+            "max_flips = 0; checksum = 0\n"
+            "for idx, p in enumerate(itertools.permutations(range(n))):\n"
+            "    q = list(p); flips = 0\n"
+            "    while q[0] != 0:\n"
+            "        k = q[0]; q[:k + 1] = q[k::-1]; flips += 1\n"
+            "    if flips > max_flips: max_flips = flips\n"
+            "    checksum += flips if idx % 2 == 0 else -flips\n"
+            "print(f'{checksum}\\nPfannkuchen({n}) = {max_flips}')\n"
+        )
+
+        casos = vc.obter_casos("fannkuch-redux", suite="all")
+        with tempfile.TemporaryDirectory() as tmp:
+            ok_src = os.path.join(tmp, "fannkuch-redux.py")
+            with open(ok_src, "w", encoding="utf-8") as f:
+                f.write(valid_code)
+            res_ok = vc.valida_casos("py", ok_src, casos, "diff", tmp, problema="fannkuch-redux")
+            self.assertEqual(res_ok.diff_correto, "sim", res_ok.motivo_falha)
+            self.assertEqual(res_ok.casos_aprovados_str, "3/3")
+
+            bad_src = os.path.join(tmp, "fannkuch-bad.py")
+            with open(bad_src, "w", encoding="utf-8") as f:
+                f.write(buggy_lex_code)
+            res_bad = vc.valida_casos("py", bad_src, casos, "diff", tmp, problema="fannkuch-redux")
+            self.assertEqual(res_bad.diff_correto, "nao")
+            self.assertEqual(res_bad.casos_aprovados_str, "0/3")
 
 
 if __name__ == "__main__":
