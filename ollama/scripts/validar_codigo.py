@@ -93,7 +93,8 @@ VALIDACAO = {
 }
 
 # Flags oficiais/padrão do CLBG por linguagem e problema
-CPP_BASE_COMPILE_FLAGS = ["-O2", "-std=c++17"]
+# -ffp-contract=off garante determinismo estrito IEEE 754 entre GCC Linux/Windows (evita divergência FMA em mandelbrot)
+CPP_BASE_COMPILE_FLAGS = ["-O2", "-std=c++17", "-ffp-contract=off"]
 CPP_BASE_LINK_FLAGS = ["-pthread", "-lm"]
 CPP_PROBLEM_LINK_FLAGS = {
     "pidigits": ["-lgmpxx", "-lgmp"],

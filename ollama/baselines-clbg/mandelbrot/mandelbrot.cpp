@@ -22,16 +22,16 @@ int main(int argc, char *argv[]) {
 
     const int row_bytes = (n + 7) / 8;
     std::vector<unsigned char> row(row_bytes);
-    const double inv_n = 2.0 / static_cast<double>(n);
+    const double dn = static_cast<double>(n);
 
     for (int y = 0; y < n; ++y) {
-        const double ci = y * inv_n - 1.0;
+        const double ci = 2.0 * static_cast<double>(y) / dn - 1.0;
         unsigned char byte_acc = 0;
         int bit_num = 0;
         int idx = 0;
 
         for (int x = 0; x < n; ++x) {
-            const double cr = x * inv_n - 1.5;
+            const double cr = 2.0 * static_cast<double>(x) / dn - 1.5;
             double zr = 0.0, zi = 0.0, tr = 0.0, ti = 0.0;
             for (int iter = 0; iter < 50 && (tr + ti <= 4.0); ++iter) {
                 zi = 2.0 * zr * zi + ci;
