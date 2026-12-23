@@ -28,6 +28,12 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
+      - name: Install GMP development library (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgmp-dev
+
       - name: Check Bash script syntax
         shell: bash
         run: |
@@ -41,8 +47,14 @@ jobs:
             ollama/scripts/extrair_codigo.py \
             ollama/scripts/test_extrair_codigo.py \
             ollama/scripts/test_gera_codigo_e2e.py \
+            ollama/scripts/test_validar_codigo.py \
             ollama/scripts/validar_codigo.py \
             ollama/atualiza_aprovados.py
+
+      - name: Check CLBG validation toolchain environment
+        shell: bash
+        run: |
+          python ollama/scripts/validar_codigo.py --check-env
 
       - name: Run unit and end-to-end tests
         shell: bash
