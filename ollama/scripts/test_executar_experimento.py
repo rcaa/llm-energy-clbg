@@ -162,6 +162,42 @@ class TestDirectPromptAndFactorialPlan(unittest.TestCase):
         self.assertEqual(len(direct), 288)
         self.assertEqual(len(all_tasks), len(crossed) + len(direct))
 
+    def test_group_by_model_eliminates_model_thrashing(self):
+        common = dict(
+            base_dir=vc.BASE_DIR,
+            mode="all",
+            problems=ee.DEFAULT_PROBLEMS,
+            prompt_models=ee.DEFAULT_PROMPT_MODELS,
+            code_models=ee.DEFAULT_CODE_MODELS,
+            strategies=ee.DEFAULT_STRATEGIES,
+            temps=ee.DEFAULT_TEMPS,
+            languages=ee.DEFAULT_LANGUAGES,
+            samples_temp0=1,
+            samples_temp07=5,
+        )
+        grouped = ee.build_experiment_plan(group_by_model=True, **common)
+        ungrouped = ee.build_experiment_plan(group_by_model=False, **common)
+
+        # Mesmo conjunto exato de tarefas
+        self.assertEqual(len(grouped), len(ungrouped))
+        self.assertEqual(set(grouped), set(ungrouped))
+
+        unique_models = {t.ollama_model_name for t in grouped}
+        # Com agrupamento: exatamente (n_modelos - 1) trocas (cada modelo entra 1 única vez)
+        self.assertEqual(ee.count_model_switches(grouped), len(unique_models) - 1)
+        # Sem agrupamento: centenas de trocas de modelo na VRAM
+        self.assertGreater(ee.count_model_switches(ungrouped), 200)
+
+        # Verifica contiguidade estrita: nenhum modelo reaparece após sair de foco
+        seen: set[str] = set()
+        prev = None
+        for t in grouped:
+            cur = t.ollama_model_name
+            if cur != prev:
+                self.assertNotIn(cur, seen, f"Modelo {cur} fragmentado fora de ordem")
+                seen.add(cur)
+                prev = cur
+
     def test_dry_run_cli(self):
         stdout = io.StringIO()
         with patch("sys.stdout", stdout):
@@ -170,6 +206,13 @@ class TestDirectPromptAndFactorialPlan(unittest.TestCase):
         out = stdout.getvalue()
         self.assertIn("Tarefas totais:      572", out)
         self.assertIn("Max repairs/amostra: 2", out)
+        self.assertIn("Agrupar por modelo:  sim (7 troca(s) de modelo)", out)
+
+        stdout_no_grp = io.StringIO()
+        with patch("sys.stdout", stdout_no_grp):
+            rc2 = ee.main(["--mode", "all", "--no-group-by-model", "--dry-run"])
+        self.assertEqual(rc2, 0)
+        self.assertIn("Agrupar por modelo:  nao", stdout_no_grp.getvalue())
 
 
 class TestRepairLoopAndEndToEnd(unittest.TestCase):
