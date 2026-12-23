@@ -48,9 +48,11 @@ import validar_codigo as vc
 
 DEFAULT_PERF_N = {
     "binary-trees": "21",
+    "fannkuch-redux": "12",
     "fasta": "25000000",
     "mandelbrot": "16000",
     "pidigits": "10000",
+    "spectral-norm": "5500",
 }
 
 

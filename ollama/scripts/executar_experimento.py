@@ -50,7 +50,14 @@ if SCRIPT_DIR not in sys.path:
 import extrair_codigo as ec
 import validar_codigo as vc
 
-DEFAULT_PROBLEMS = ["binary-trees", "fasta", "mandelbrot", "pidigits"]
+DEFAULT_PROBLEMS = [
+    "binary-trees",
+    "fannkuch-redux",
+    "fasta",
+    "mandelbrot",
+    "pidigits",
+    "spectral-norm",
+]
 DEFAULT_PROMPT_MODELS = ["qwen3-1.7b", "gemma3-4b", "mistral-7b", "ministral-3.3b"]
 DEFAULT_CODE_MODELS = ["llama3.1-8b", "qwen2.5-coder-3b", "qwen2.5-coder-7b", "codegemma-7b"]
 DEFAULT_STRATEGIES = ["cot", "fewshot"]

@@ -113,17 +113,25 @@ class TestPassAtKAndSeeds(unittest.TestCase):
 
 class TestDirectPromptAndFactorialPlan(unittest.TestCase):
     def test_prepare_direct_prompt_on_real_meta_prompts(self):
-        for rel, strat in (
-            ("meta-prompts/pidigits/cot-python.txt", "cot"),
-            ("meta-prompts/binary-trees/fewshot-python.txt", "fewshot"),
-        ):
+        cases = [
+            ("meta-prompts/pidigits/cot-python.txt", "python", "cot"),
+            ("meta-prompts/binary-trees/fewshot-python.txt", "python", "fewshot"),
+        ]
+        for prob in ("spectral-norm", "fannkuch-redux"):
+            for strat in ("cot", "fewshot"):
+                for lang in ("cpp", "java", "python"):
+                    cases.append((f"meta-prompts/{prob}/{strat}-{lang}.txt", lang, strat))
+
+        display = {"cpp": "C++", "java": "Java", "python": "Python"}
+        for rel, lang, strat in cases:
             path = os.path.join(vc.BASE_DIR, rel)
+            self.assertTrue(os.path.isfile(path), f"Meta-prompt ausente: {path}")
             with open(path, encoding="utf-8") as f:
                 raw = f.read()
-            sys_p, user_p = ec.prepare_direct_prompt(raw, "python", strategy=strat)
-            self.assertIn("Python", sys_p)
+            sys_p, user_p = ec.prepare_direct_prompt(raw, lang, strategy=strat)
+            self.assertIn(display[lang], sys_p)
             self.assertNotIn("You will generate a prompt", user_p)
-            self.assertNotIn("Do not generate Python code", user_p)
+            self.assertNotIn(f"Do not generate {display[lang]} code", user_p)
             self.assertNotIn("### Prompt Structure", user_p)
             self.assertIn("Output format:", user_p)
             self.assertIn("Output Instructions:", user_p)
@@ -150,8 +158,8 @@ class TestDirectPromptAndFactorialPlan(unittest.TestCase):
         # 71 prompts aprovados no repositório; cruzamento completo = 71 * 4 = 284
         self.assertEqual(len(paired), 71)
         self.assertEqual(len(crossed), 71 * 4)
-        # 4 problemas * 2 estratégias * 3 linguagens * 2 temps * 4 modelos de código = 192
-        self.assertEqual(len(direct), 192)
+        # 6 problemas * 2 estratégias * 3 linguagens * 2 temps * 4 modelos de código = 288
+        self.assertEqual(len(direct), 288)
         self.assertEqual(len(all_tasks), len(crossed) + len(direct))
 
     def test_dry_run_cli(self):
@@ -160,7 +168,7 @@ class TestDirectPromptAndFactorialPlan(unittest.TestCase):
             rc = ee.main(["--mode", "all", "--max-repairs", "2", "--dry-run"])
         self.assertEqual(rc, 0)
         out = stdout.getvalue()
-        self.assertIn("Tarefas totais:      476", out)
+        self.assertIn("Tarefas totais:      572", out)
         self.assertIn("Max repairs/amostra: 2", out)
 
 
