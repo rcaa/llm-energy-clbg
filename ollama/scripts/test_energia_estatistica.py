@@ -91,6 +91,11 @@ class TestInterleavedScheduleAndMeasurement(unittest.TestCase):
         self.assertEqual(impl.ext, "py")
         self.assertEqual(mei.DEFAULT_PERF_N.get("spectral-norm"), "5500")
         self.assertEqual(mei.DEFAULT_PERF_N.get("fannkuch-redux"), "12")
+        req_path = os.path.join(os.path.dirname(vc.BASE_DIR), "requirements.txt")
+        self.assertTrue(os.path.isfile(req_path), f"requirements.txt ausente: {req_path}")
+        with open(req_path, encoding="utf-8") as f:
+            req_lines = [ln.strip() for ln in f if ln.strip() and not ln.strip().startswith("#")]
+        self.assertIn("codecarbon==3.3.3", req_lines)
         with self.assertRaises(ValueError):
             mei.parse_impl_spec("invalid_no_equals")
         with self.assertRaises(ValueError):
