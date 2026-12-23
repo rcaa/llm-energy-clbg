@@ -93,16 +93,23 @@ while read -r combo || [ -n "$combo" ]; do
 
   echo ">> ${combo}  ->  ${dst}  (${MODEL})"
 
+  SEED_ARGS=()
+  if [ -n "${SEED:-}" ]; then
+    SEED_ARGS=(--seed "$SEED")
+  fi
+
   "$PYTHON_BIN" "$EXTRATOR" build-request \
     --model "$MODEL" \
     --lang "$lang" \
     --prompt-file "$src" \
+    "${SEED_ARGS[@]}" \
     | curl -sfS "$API" -d @- \
     | "$PYTHON_BIN" "$EXTRATOR" process-response \
       --lang "$lang" \
       --code-out "$dst" \
       --raw-out "$raw_dst" \
-      --meta-out "$meta_dst"
+      --meta-out "$meta_dst" \
+      "${SEED_ARGS[@]}"
 done < "$APROVADOS"
 
 echo "OK. Codigo em ${OUT_ROOT}/"
