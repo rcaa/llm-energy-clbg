@@ -221,6 +221,20 @@ class TestMultiCaseEdgeValidation(unittest.TestCase):
             self.assertTrue(all_cases[0].canonical)
             self.assertFalse(all_cases[1].canonical)
 
+    def test_model_pairing_and_qwen25_coder_3b_modelfiles(self):
+        self.assertEqual(vc.PAREADO.get("qwen2.5-coder-3b"), "gemma3-4b")
+        self.assertNotIn("stable-code-3b", vc.PAREADO)
+        mf_dir = os.path.join(vc.BASE_DIR, "modelfiles", "gera-codigo-final", "qwen2.5-coder-3b")
+        for fname, expected_temp in (("Modelfile-temp0", "0"), ("Modelfile-temp07", "0.7")):
+            path = os.path.join(mf_dir, fname)
+            self.assertTrue(os.path.isfile(path), f"Modelfile ausente: {path}")
+            with open(path, encoding="utf-8") as f:
+                content = f.read()
+            self.assertIn("FROM qwen2.5-coder:3b", content)
+            self.assertIn(f"PARAMETER temperature {expected_temp}", content)
+            self.assertIn("PARAMETER num_predict 8192", content)
+            self.assertIn("PARAMETER num_ctx 16384", content)
+
     def test_pidigits_edge_case_catches_real_codegemma_padding_bug(self):
         slm_src = os.path.join(
             vc.BASE_DIR,

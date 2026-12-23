@@ -1,4 +1,4 @@
-FROM stable-code:3b
+FROM qwen2.5-coder:3b
 PARAMETER temperature 0.7
 PARAMETER num_predict 8192
 PARAMETER num_ctx 16384
