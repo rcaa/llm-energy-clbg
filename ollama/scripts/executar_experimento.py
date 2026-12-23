@@ -37,6 +37,7 @@ import math
 import os
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from collections import defaultdict
@@ -489,36 +490,83 @@ def run_task_sample(
             "inference_ram_energy_kwh": "",
             "inference_emissions_g": "",
         }
-        if track_inference_energy:
-            factory = inference_tracker_factory or _default_inference_tracker_factory
-            tracker = factory(
-                project_name=f"infer/{task.mode}/{task.problema}/{task.code_model}",
-                country_iso_code=country_iso_code,
-                output_dir=out_root,
-                output_file="codecarbon_inferencia.csv",
-            )
-            tracker.start()
-            try:
-                api_data = call_ollama_generate(
-                    ollama_host=ollama_host,
-                    model=task.ollama_model_name,
-                    system_prompt=current_system,
-                    user_prompt=current_user,
-                    seed=seed,
-                    timeout=api_timeout,
+        api_data: dict[str, Any] | None = None
+        api_error_msg = ""
+        for api_try in range(2):
+            if track_inference_energy:
+                factory = inference_tracker_factory or _default_inference_tracker_factory
+                tracker = factory(
+                    project_name=f"infer/{task.mode}/{task.problema}/{task.code_model}",
+                    country_iso_code=country_iso_code,
+                    output_dir=out_root,
+                    output_file="codecarbon_inferencia.csv",
                 )
-            finally:
-                emissions_kg = tracker.stop()
-            inf_energy = _extract_inference_energy(tracker, emissions_kg)
-        else:
-            api_data = call_ollama_generate(
-                ollama_host=ollama_host,
-                model=task.ollama_model_name,
-                system_prompt=current_system,
-                user_prompt=current_user,
-                seed=seed,
-                timeout=api_timeout,
+                tracker.start()
+                try:
+                    api_data = call_ollama_generate(
+                        ollama_host=ollama_host,
+                        model=task.ollama_model_name,
+                        system_prompt=current_system,
+                        user_prompt=current_user,
+                        seed=seed,
+                        timeout=api_timeout,
+                    )
+                    api_error_msg = ""
+                except Exception as exc:
+                    api_error_msg = f"{type(exc).__name__}: {exc}"
+                finally:
+                    emissions_kg = tracker.stop()
+                inf_energy = _extract_inference_energy(tracker, emissions_kg)
+            else:
+                try:
+                    api_data = call_ollama_generate(
+                        ollama_host=ollama_host,
+                        model=task.ollama_model_name,
+                        system_prompt=current_system,
+                        user_prompt=current_user,
+                        seed=seed,
+                        timeout=api_timeout,
+                    )
+                    api_error_msg = ""
+                except Exception as exc:
+                    api_error_msg = f"{type(exc).__name__}: {exc}"
+            if api_data is not None:
+                break
+            if api_try == 0:
+                time.sleep(3.0)
+
+        if api_data is None:
+            rows.append(
+                {
+                    "mode": task.mode,
+                    "problema": task.problema,
+                    "prompt_source": task.prompt_source,
+                    "code_model": task.code_model,
+                    "estrategia": task.estrategia,
+                    "temperatura": task.temperatura,
+                    "linguagem": task.linguagem,
+                    "sample": sample_idx,
+                    "attempt": attempt,
+                    "seed": seed,
+                    "repaired_from": prev_failure_category,
+                    "extraction_status": "api_error",
+                    "extraction_method": "none",
+                    "compilou": "-",
+                    "executou": "-",
+                    "diff_correto": "-",
+                    "failure_category": "api_error",
+                    "casos_aprovados": f"0/{len(casos)}",
+                    "casos_falhos": "",
+                    "motivo_falha": api_error_msg[:200],
+                    "code_path": "",
+                    "prompt_eval_count": "",
+                    "eval_count": "",
+                    "total_duration_ns": "",
+                    **inf_energy,
+                }
             )
+            break
+
         raw_response = api_data.get("response", "")
         ext_res = ec.extract_code(raw_response, task.linguagem)
 
@@ -622,6 +670,7 @@ def run_task_sample(
                 "casos_aprovados": val_res.casos_aprovados_str,
                 "casos_falhos": val_res.casos_falhos_str,
                 "motivo_falha": val_res.motivo_falha,
+                "code_path": os.path.relpath(code_path, out_root).replace("\\", "/"),
                 "prompt_eval_count": api_data.get("prompt_eval_count", ""),
                 "eval_count": api_data.get("eval_count", ""),
                 "total_duration_ns": api_data.get("total_duration", ""),
@@ -887,11 +936,94 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--resume",
+        action="store_true",
+        help=(
+            "Retoma um experimento interrompido a partir de checkpoint_rows.jsonl "
+            "no diretório --out-dir, pulando amostras já concluídas"
+        ),
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Exibe o plano experimental (contagem de tarefas/amostras/chamadas máximas) sem chamar o Ollama",
     )
     return parser
+
+
+def _sample_key(row_or_task: dict[str, Any] | ExperimentTask, sample_idx: int | None = None) -> tuple[str, ...]:
+    if isinstance(row_or_task, ExperimentTask):
+        assert sample_idx is not None
+        return (
+            row_or_task.mode,
+            row_or_task.problema,
+            row_or_task.prompt_source,
+            row_or_task.code_model,
+            row_or_task.estrategia,
+            str(row_or_task.temperatura),
+            row_or_task.linguagem,
+            str(sample_idx),
+        )
+    return (
+        str(row_or_task["mode"]),
+        str(row_or_task["problema"]),
+        str(row_or_task["prompt_source"]),
+        str(row_or_task["code_model"]),
+        str(row_or_task["estrategia"]),
+        str(row_or_task["temperatura"]),
+        str(row_or_task["linguagem"]),
+        str(row_or_task["sample"]),
+    )
+
+
+def load_checkpoint_rows(checkpoint_path: str) -> tuple[list[dict[str, Any]], set[tuple[str, ...]]]:
+    """Carrega linhas já gravadas em checkpoint_rows.jsonl e o conjunto de amostras completas."""
+    if not os.path.isfile(checkpoint_path):
+        return [], set()
+    rows: list[dict[str, Any]] = []
+    completed: set[tuple[str, ...]] = set()
+    with open(checkpoint_path, encoding="utf-8", errors="replace") as f:
+        for raw_line in f:
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                # Tolera eventual última linha truncada por queda abrupta
+                continue
+            if rec.get("_event") == "sample_done":
+                completed.add(tuple(str(x) for x in rec["key"]))
+            elif "mode" in rec and "sample" in rec:
+                rows.append(rec)
+    # Compatibilidade caso existam linhas sem marcador explícito
+    if not completed and rows:
+        for r in rows:
+            completed.add(_sample_key(r))
+    return rows, completed
+
+
+def append_checkpoint_sample(
+    checkpoint_path: str,
+    sample_key: tuple[str, ...],
+    sample_rows: list[dict[str, Any]],
+) -> None:
+    """Grava atomicamente (append + flush + fsync) as linhas e o marcador de fim de uma amostra."""
+    with open(checkpoint_path, "a", encoding="utf-8", newline="\n") as f:
+        for row in sample_rows:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        f.write(json.dumps({"_event": "sample_done", "key": list(sample_key)}, ensure_ascii=False) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def _flush_summaries(out_dir: str, all_rows: list[dict[str, Any]]) -> None:
+    if not all_rows:
+        return
+    task_summary, matrix_summary = summarize_experiment(all_rows)
+    write_csv(os.path.join(out_dir, "resultados_detalhados.csv"), all_rows)
+    write_csv(os.path.join(out_dir, "resumo_pass_at_k.csv"), task_summary)
+    write_csv(os.path.join(out_dir, "resumo_matriz_modelos.csv"), matrix_summary)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -959,9 +1091,24 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERRO: modelos ausentes no Ollama: {', '.join(missing)}", file=sys.stderr)
         return 1
 
+    if args.resume and not args.out_dir:
+        print("ERRO: --resume exige informar --out-dir apontando para o experimento existente.", file=sys.stderr)
+        return 1
+
     run_id = datetime.datetime.now().strftime("run_%Y%m%d_%H%M%S")
     out_dir = args.out_dir or os.path.join(args.base_dir, "experimentos", run_id)
     os.makedirs(out_dir, exist_ok=True)
+    checkpoint_path = os.path.join(out_dir, "checkpoint_rows.jsonl")
+
+    all_rows: list[dict[str, Any]] = []
+    completed_samples: set[tuple[str, ...]] = set()
+    if args.resume and os.path.isfile(checkpoint_path):
+        all_rows, completed_samples = load_checkpoint_rows(checkpoint_path)
+        print(
+            f"[RESUME] Retomando de {checkpoint_path}: "
+            f"{len(completed_samples)} amostra(s) já concluída(s) ({len(all_rows)} registro(s)).",
+            flush=True,
+        )
 
     config_snapshot = {
         "mode": args.mode,
@@ -982,19 +1129,26 @@ def main(argv: list[str] | None = None) -> int:
         "country_iso_code": args.country,
         "n_tasks": len(tasks),
         "total_samples": total_samples,
+        "resumed": args.resume,
     }
     with open(os.path.join(out_dir, "config_experimento.json"), "w", encoding="utf-8") as f:
         json.dump(config_snapshot, f, indent=2, ensure_ascii=False)
         f.write("\n")
 
-    all_rows: list[dict[str, Any]] = []
     for idx, task in enumerate(tasks, start=1):
+        pending_samples = [
+            s for s in range(task.n_samples)
+            if _sample_key(task, s) not in completed_samples
+        ]
+        if not pending_samples:
+            continue
         print(
             f"[{idx}/{len(tasks)}] {task.mode} | {task.problema} | "
             f"{task.prompt_source} -> {task.code_model} | {task.estrategia}/temp_{task.temperatura}/{task.linguagem} "
-            f"({task.n_samples} amostra(s), max_repairs={args.max_repairs})"
+            f"({len(pending_samples)}/{task.n_samples} amostra(s) pendente(s), max_repairs={args.max_repairs})",
+            flush=True,
         )
-        for sample_idx in range(task.n_samples):
+        for sample_idx in pending_samples:
             sample_rows = run_task_sample(
                 task=task,
                 sample_idx=sample_idx,
@@ -1007,14 +1161,15 @@ def main(argv: list[str] | None = None) -> int:
                 track_inference_energy=args.track_inference_energy,
                 country_iso_code=args.country,
             )
+            key = _sample_key(task, sample_idx)
+            append_checkpoint_sample(checkpoint_path, key, sample_rows)
+            completed_samples.add(key)
             all_rows.extend(sample_rows)
+        _flush_summaries(out_dir, all_rows)
 
-    task_summary, matrix_summary = summarize_experiment(all_rows)
-    write_csv(os.path.join(out_dir, "resultados_detalhados.csv"), all_rows)
-    write_csv(os.path.join(out_dir, "resumo_pass_at_k.csv"), task_summary)
-    write_csv(os.path.join(out_dir, "resumo_matriz_modelos.csv"), matrix_summary)
+    _flush_summaries(out_dir, all_rows)
 
-    print(f"\nExperimento concluído. Resultados salvos em: {out_dir}")
+    print(f"\nExperimento concluído. Resultados salvos em: {out_dir}", flush=True)
     return 0
 
 
