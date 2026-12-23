@@ -44,15 +44,29 @@ jobs:
         shell: bash
         run: |
           python -m py_compile \
+            ollama/scripts/analise_estatistica.py \
             ollama/scripts/executar_experimento.py \
             ollama/scripts/extrair_codigo.py \
             ollama/scripts/gerar_referencias_clbg.py \
+            ollama/scripts/medir_energia_intercalado.py \
+            ollama/scripts/metricas-codigo/resumo_medicoes.py \
+            ollama/scripts/test_energia_estatistica.py \
             ollama/scripts/test_executar_experimento.py \
             ollama/scripts/test_extrair_codigo.py \
             ollama/scripts/test_gera_codigo_e2e.py \
             ollama/scripts/test_validar_codigo.py \
             ollama/scripts/validar_codigo.py \
             ollama/atualiza_aprovados.py
+
+      - name: Run statistical analysis smoke test on real pidigits data
+        shell: bash
+        run: |
+          python ollama/scripts/analise_estatistica.py \
+            --baseline-csv ollama/resultados/pidigits_baseline_clbg_python/emissoes_pidigits.csv \
+            --candidate-csv ollama/resultados/pidigits_codegemma-7b_cot_0_python/emissoes_pidigits.csv \
+            --baseline-label "CLBG reference" \
+            --candidate-label "codegemma:7b" \
+            --n-boot 500
 
       - name: Check experimental orchestrator dry-run
         shell: bash

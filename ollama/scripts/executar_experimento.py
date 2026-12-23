@@ -41,7 +41,7 @@ import urllib.error
 import urllib.request
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
@@ -340,6 +340,50 @@ def call_ollama_generate(
 # ------------------------ Execução e Repair Loop ---------------------------
 
 
+def _default_inference_tracker_factory(
+    project_name: str,
+    country_iso_code: str,
+    output_dir: str,
+    output_file: str,
+):
+    """
+    Usa tracking_mode='machine' pois o Ollama executa em um processo servidor
+    separado do script Python (tracking_mode='process' ignoraria a inferência).
+    """
+    from codecarbon import OfflineEmissionsTracker  # type: ignore
+
+    return OfflineEmissionsTracker(
+        project_name=project_name,
+        country_iso_code=country_iso_code,
+        tracking_mode="machine",
+        output_dir=output_dir,
+        output_file=output_file,
+        save_to_api=False,
+        log_level="error",
+    )
+
+
+def _extract_inference_energy(tracker: Any, emissions_kg: float | None) -> dict[str, float]:
+    data = getattr(tracker, "final_emissions_data", None)
+
+    def _get(attr: str, default: float = 0.0) -> float:
+        val = getattr(data, attr, None) if data is not None else None
+        return float(val) if val is not None else default
+
+    cpu_e = _get("cpu_energy", 0.0)
+    gpu_e = _get("gpu_energy", 0.0)
+    ram_e = _get("ram_energy", 0.0)
+    total_e = _get("energy_consumed", cpu_e + gpu_e + ram_e)
+    co2_g = _get("emissions", float(emissions_kg or 0.0)) * 1000.0
+    return {
+        "inference_energy_kwh": total_e,
+        "inference_cpu_energy_kwh": cpu_e,
+        "inference_gpu_energy_kwh": gpu_e,
+        "inference_ram_energy_kwh": ram_e,
+        "inference_emissions_g": co2_g,
+    }
+
+
 def run_task_sample(
     task: ExperimentTask,
     sample_idx: int,
@@ -349,6 +393,9 @@ def run_task_sample(
     max_repairs: int,
     suite: str,
     api_timeout: int = 300,
+    track_inference_energy: bool = False,
+    country_iso_code: str = "BRA",
+    inference_tracker_factory: Callable[..., Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Executa 1 amostra (attempt 0 + até max_repairs tentativas de reparo)."""
     with open(task.prompt_file, encoding="utf-8", errors="replace") as f:
@@ -388,14 +435,43 @@ def run_task_sample(
         attempt_dir = os.path.join(sample_dir, f"attempt_{attempt}")
         os.makedirs(attempt_dir, exist_ok=True)
 
-        api_data = call_ollama_generate(
-            ollama_host=ollama_host,
-            model=task.ollama_model_name,
-            system_prompt=current_system,
-            user_prompt=current_user,
-            seed=seed,
-            timeout=api_timeout,
-        )
+        inf_energy: dict[str, Any] = {
+            "inference_energy_kwh": "",
+            "inference_cpu_energy_kwh": "",
+            "inference_gpu_energy_kwh": "",
+            "inference_ram_energy_kwh": "",
+            "inference_emissions_g": "",
+        }
+        if track_inference_energy:
+            factory = inference_tracker_factory or _default_inference_tracker_factory
+            tracker = factory(
+                project_name=f"infer/{task.mode}/{task.problema}/{task.code_model}",
+                country_iso_code=country_iso_code,
+                output_dir=out_root,
+                output_file="codecarbon_inferencia.csv",
+            )
+            tracker.start()
+            try:
+                api_data = call_ollama_generate(
+                    ollama_host=ollama_host,
+                    model=task.ollama_model_name,
+                    system_prompt=current_system,
+                    user_prompt=current_user,
+                    seed=seed,
+                    timeout=api_timeout,
+                )
+            finally:
+                emissions_kg = tracker.stop()
+            inf_energy = _extract_inference_energy(tracker, emissions_kg)
+        else:
+            api_data = call_ollama_generate(
+                ollama_host=ollama_host,
+                model=task.ollama_model_name,
+                system_prompt=current_system,
+                user_prompt=current_user,
+                seed=seed,
+                timeout=api_timeout,
+            )
         raw_response = api_data.get("response", "")
         ext_res = ec.extract_code(raw_response, task.linguagem)
 
@@ -458,6 +534,7 @@ def run_task_sample(
             "prompt_eval_count": api_data.get("prompt_eval_count"),
             "eval_count": api_data.get("eval_count"),
             "total_duration_ns": api_data.get("total_duration"),
+            **inf_energy,
         }
         with open(meta_path, "w", encoding="utf-8", newline="\n") as f:
             json.dump(meta, f, indent=2, ensure_ascii=False)
@@ -501,6 +578,7 @@ def run_task_sample(
                 "prompt_eval_count": api_data.get("prompt_eval_count", ""),
                 "eval_count": api_data.get("eval_count", ""),
                 "total_duration_ns": api_data.get("total_duration", ""),
+                **inf_energy,
             }
         )
 
@@ -559,6 +637,11 @@ def summarize_experiment(
     task_summary: list[dict[str, Any]] = []
     by_matrix: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
 
+    def _opt_float(val: Any) -> float | None:
+        if val in ("", None):
+            return None
+        return float(val)
+
     for tkey in sorted(by_task_sample):
         mode, problema, prompt_source, code_model, strat, temp, lang = tkey
         samples_map = by_task_sample[tkey]
@@ -569,12 +652,25 @@ def summarize_experiment(
         comp_final = 0
         exec_final = 0
         total_attempts = 0
+        inf_kwh_sum = 0.0
+        inf_co2_sum = 0.0
+        has_inf_energy = False
 
         for sample_rows in samples_map.values():
             ordered = sorted(sample_rows, key=lambda r: int(r["attempt"]))
             first = ordered[0]
             last = ordered[-1]
             total_attempts += len(ordered)
+
+            for r in ordered:
+                e_val = _opt_float(r.get("inference_energy_kwh"))
+                co2_val = _opt_float(r.get("inference_emissions_g"))
+                if e_val is not None:
+                    has_inf_energy = True
+                    inf_kwh_sum += e_val
+                if co2_val is not None:
+                    has_inf_energy = True
+                    inf_co2_sum += co2_val
 
             if first["compilou"] != "nao":
                 comp_initial += 1
@@ -604,6 +700,8 @@ def summarize_experiment(
             "compile_rate_initial": round(comp_initial / n, 4),
             "compile_rate_final": round(comp_final / n, 4),
             "exec_rate_final": round(exec_final / n, 4),
+            "inference_energy_kwh_total": round(inf_kwh_sum, 8) if has_inf_energy else "",
+            "inference_co2_g_total": round(inf_co2_sum, 6) if has_inf_energy else "",
         }
         for k in k_values:
             if k <= n:
@@ -629,6 +727,20 @@ def summarize_experiment(
         mean_comp_fin = sum(float(it["compile_rate_final"]) for it in items) / n_tasks
         mean_exec_fin = sum(float(it["exec_rate_final"]) for it in items) / n_tasks
 
+        inf_items = [it for it in items if it["inference_energy_kwh_total"] != ""]
+        if inf_items:
+            tot_inf_kwh = sum(float(it["inference_energy_kwh_total"]) for it in inf_items)
+            tot_inf_co2 = sum(float(it["inference_co2_g_total"]) for it in inf_items)
+            amort_kwh: Any = round(tot_inf_kwh / c_fin_tot, 8) if c_fin_tot > 0 else "inf"
+            amort_co2: Any = round(tot_inf_co2 / c_fin_tot, 6) if c_fin_tot > 0 else "inf"
+            tot_inf_kwh_out: Any = round(tot_inf_kwh, 8)
+            tot_inf_co2_out: Any = round(tot_inf_co2, 6)
+        else:
+            tot_inf_kwh_out = ""
+            tot_inf_co2_out = ""
+            amort_kwh = ""
+            amort_co2 = ""
+
         matrix_summary.append(
             {
                 "mode": mode,
@@ -643,6 +755,10 @@ def summarize_experiment(
                 "mean_pass@1_final": round(mean_pass1_fin, 4),
                 "mean_compile_rate_final": round(mean_comp_fin, 4),
                 "mean_exec_rate_final": round(mean_exec_fin, 4),
+                "total_inference_energy_kwh": tot_inf_kwh_out,
+                "total_inference_co2_g": tot_inf_co2_out,
+                "amortized_kwh_per_correct": amort_kwh,
+                "amortized_co2_g_per_correct": amort_co2,
             }
         )
 
@@ -708,6 +824,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Diretório de saída do experimento (padrão: ollama/experimentos/run_<timestamp>)",
     )
     parser.add_argument("--api-timeout", type=int, default=300)
+    parser.add_argument(
+        "--track-inference-energy",
+        action="store_true",
+        help="Mede energia e CO2 da inferência no Ollama via CodeCarbon e calcula custo amortizado por solução correta",
+    )
+    parser.add_argument("--country", default="BRA", help="Código ISO do país para CodeCarbon (padrão: BRA)")
     parser.add_argument(
         "--dry-run",
         action="store_true",
@@ -792,6 +914,8 @@ def main(argv: list[str] | None = None) -> int:
         "base_seed": args.base_seed,
         "max_repairs": args.max_repairs,
         "suite": args.suite,
+        "track_inference_energy": args.track_inference_energy,
+        "country_iso_code": args.country,
         "n_tasks": len(tasks),
         "total_samples": total_samples,
     }
@@ -816,6 +940,8 @@ def main(argv: list[str] | None = None) -> int:
                 max_repairs=args.max_repairs,
                 suite=args.suite,
                 api_timeout=args.api_timeout,
+                track_inference_energy=args.track_inference_energy,
+                country_iso_code=args.country,
             )
             all_rows.extend(sample_rows)
 

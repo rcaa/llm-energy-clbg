@@ -1,25 +1,86 @@
 """
 Gera um resumo tabular (Rodada 1, Rodada 2, ..., Total, Média) a partir
 do CSV bruto de emissões do CodeCarbon acumulado por um dos scripts
-medir_*.py, pronto para colar na planilha do TCC.
+medir_*.py, incluindo decomposição energética CPU / GPU / RAM (Item 10).
 
-Total (TE / TCO2 / TEC) = soma das rodadas.
+Total (TE / TEC / CPU / GPU / RAM / TCO2) = soma das rodadas.
 Média (ME / CO2eq/s) = média das rodadas.
-
-TEC (Total Energy Consumed, kWh) = soma de energy_consumed (cpu+gpu+ram),
-métrica de energia separada de TCO2/CO2eq-s (RQ3 pede as duas coisas:
-"energy consumption and CO2 emissions").
 
 Uso:
   python3 ollama/scripts/metricas-codigo/resumo_medicoes.py <nome-da-pasta-do-combo>
-  ex: python3 ollama/scripts/metricas-codigo/resumo_medicoes.py mandelbrot_qwen2.5_cot_0_cpp
+  ex: python3 ollama/scripts/metricas-codigo/resumo_medicoes.py pidigits_baseline_clbg_python
 
 Lê ollama/resultados/<combo>/emissoes_<problema>.csv e escreve
 ollama/resultados/<combo>/resumo_<problema>.csv ao lado.
 """
+import csv
 import os
+import statistics
 import sys
-import pandas as pd
+
+
+def _float(row: dict, key: str) -> float:
+    val = row.get(key, "")
+    return float(val) if val not in ("", None) else 0.0
+
+
+def gerar_resumo_csv(csv_path: str) -> tuple[str, list[dict]]:
+    with open(csv_path, newline="", encoding="utf-8") as f:
+        all_rows = list(csv.DictReader(f))
+
+    if not all_rows:
+        raise ValueError(f"CSV vazio: {csv_path}")
+
+    projetos = list(dict.fromkeys(r["project_name"] for r in all_rows))
+    projeto_alvo = projetos[-1]
+    if len(projetos) > 1:
+        print(f"AVISO: {len(projetos)} project_name diferentes; usando só '{projeto_alvo}'.")
+        rows = [r for r in all_rows if r["project_name"] == projeto_alvo]
+    else:
+        rows = all_rows
+
+    rows.sort(key=lambda r: r.get("timestamp", ""))
+
+    tabela: list[dict] = []
+    for idx, r in enumerate(rows, start=1):
+        tabela.append({
+            "Rodada": idx,
+            "Duração (s)": _float(r, "duration"),
+            "Energia (kWh)": _float(r, "energy_consumed"),
+            "CPU (kWh)": _float(r, "cpu_energy"),
+            "GPU (kWh)": _float(r, "gpu_energy"),
+            "RAM (kWh)": _float(r, "ram_energy"),
+            "CO2 (g)": _float(r, "emissions") * 1000.0,
+            "CO2eq/s (g/s)": _float(r, "emissions_rate") * 1000.0,
+        })
+
+    def _sum(col: str) -> float:
+        return sum(item[col] for item in tabela)
+
+    def _mean(col: str) -> float:
+        return statistics.mean(item[col] for item in tabela)
+
+    total_row = {
+        "Rodada": "Total (TE / TEC / TCO2)",
+        "Duração (s)": _sum("Duração (s)"),
+        "Energia (kWh)": _sum("Energia (kWh)"),
+        "CPU (kWh)": _sum("CPU (kWh)"),
+        "GPU (kWh)": _sum("GPU (kWh)"),
+        "RAM (kWh)": _sum("RAM (kWh)"),
+        "CO2 (g)": _sum("CO2 (g)"),
+        "CO2eq/s (g/s)": "",
+    }
+    media_row = {
+        "Rodada": "Média (ME)",
+        "Duração (s)": _mean("Duração (s)"),
+        "Energia (kWh)": _mean("Energia (kWh)"),
+        "CPU (kWh)": _mean("CPU (kWh)"),
+        "GPU (kWh)": _mean("GPU (kWh)"),
+        "RAM (kWh)": _mean("RAM (kWh)"),
+        "CO2 (g)": _mean("CO2 (g)"),
+        "CO2eq/s (g/s)": _mean("CO2eq/s (g/s)"),
+    }
+    return projeto_alvo, [*tabela, total_row, media_row]
 
 
 def main():
@@ -41,45 +102,26 @@ def main():
         sys.exit(1)
 
     csv_path = os.path.join(resultados_dir, candidatos[0])
-    df = pd.read_csv(csv_path)
+    projeto, resultado = gerar_resumo_csv(csv_path)
 
-    projetos = df["project_name"].unique()
-    if len(projetos) > 1:
-        mais_recente = df.iloc[-1]["project_name"]
-        print(f"AVISO: {len(projetos)} project_name diferentes em {candidatos[0]}; usando só '{mais_recente}'.")
-        df = df[df["project_name"] == mais_recente]
-
-    df = df.sort_values("timestamp").reset_index(drop=True)
-
-    tabela = pd.DataFrame({
-        "Rodada": range(1, len(df) + 1),
-        "Duração (s)": df["duration"],
-        "Energia (kWh)": df["energy_consumed"],
-        "CO2 (g)": df["emissions"] * 1000,
-        "CO2eq/s (g/s)": df["emissions_rate"] * 1000,
-    })
-
-    total = pd.DataFrame([{
-        "Rodada": "Total (TE / TEC / TCO2)",
-        "Duração (s)": tabela["Duração (s)"].sum(),
-        "Energia (kWh)": tabela["Energia (kWh)"].sum(),
-        "CO2 (g)": tabela["CO2 (g)"].sum(),
-        "CO2eq/s (g/s)": "",
-    }])
-    media = pd.DataFrame([{
-        "Rodada": "Média (ME)",
-        "Duração (s)": tabela["Duração (s)"].mean(),
-        "Energia (kWh)": tabela["Energia (kWh)"].mean(),
-        "CO2 (g)": tabela["CO2 (g)"].mean(),
-        "CO2eq/s (g/s)": tabela["CO2eq/s (g/s)"].mean(),
-    }])
-
-    resultado = pd.concat([tabela, total, media], ignore_index=True)
-    print(f"=== {projetos[-1] if len(projetos) > 1 else projetos[0]} ({len(tabela)} rodadas) ===")
-    print(resultado.to_string(index=False))
+    total = resultado[-2]
+    tec = total["Energia (kWh)"] or 1.0
+    print(f"=== {projeto} ({len(resultado) - 2} rodadas) ===")
+    print(
+        f"  TE: {total['Duração (s)']:.3f} s | TEC: {total['Energia (kWh)']:.6e} kWh | "
+        f"TCO2: {total['CO2 (g)']:.4f} g"
+    )
+    print(
+        f"  Decomposição: CPU={100*total['CPU (kWh)']/tec:.1f}% | "
+        f"GPU={100*total['GPU (kWh)']/tec:.1f}% | "
+        f"RAM={100*total['RAM (kWh)']/tec:.1f}%"
+    )
 
     saida = os.path.join(resultados_dir, f"resumo_{candidatos[0].split('emissoes_', 1)[1]}")
-    resultado.to_csv(saida, index=False)
+    with open(saida, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(resultado[0].keys()))
+        writer.writeheader()
+        writer.writerows(resultado)
     print(f"\nResumo salvo em: {os.path.relpath(saida, base_dir)}")
 
 
