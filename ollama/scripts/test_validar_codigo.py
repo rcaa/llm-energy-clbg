@@ -554,6 +554,35 @@ class TestMultiCaseEdgeValidation(unittest.TestCase):
             with self.assertRaises(ValueError):
                 vc.processa("spectral-norm", suite="all", workers=0, base_dir=tmp, out_dir=out_par)
 
+    def test_all_18_clbg_baselines_exist_and_pass_full_suite(self):
+        import json
+
+        manifest_path = os.path.join(vc.BASELINES_DIR, "MANIFEST.json")
+        self.assertTrue(os.path.isfile(manifest_path), f"MANIFEST.json ausente: {manifest_path}")
+        with open(manifest_path, encoding="utf-8") as f:
+            manifest = json.load(f)
+
+        self.assertEqual(set(manifest["problems"].keys()), set(vc.VALIDACAO.keys()))
+        total_files = 0
+        for prob, info in manifest["problems"].items():
+            for lang in ("cpp", "java", "python"):
+                p = vc.get_baseline_path(prob, lang)
+                self.assertTrue(os.path.isfile(p), f"Baseline ausente: {p}")
+                self.assertEqual(
+                    os.path.normpath(os.path.join(vc.BASELINES_DIR, info["files"][lang])),
+                    os.path.normpath(p),
+                )
+                total_files += 1
+        self.assertEqual(total_files, 18)
+
+        if not (shutil.which("g++") and shutil.which("javac") and shutil.which("java")):
+            self.skipTest("Toolchain completa (g++/javac/java) necessária para validar todos os 18 baselines")
+
+        results = vc.validate_all_baselines(suite="all", workers=4)
+        self.assertEqual(len(results), 18)
+        failures = [r for r in results if r["diff_correto"] != "sim"]
+        self.assertEqual(failures, [], f"Baselines reprovados: {failures}")
+
 
 if __name__ == "__main__":
     unittest.main()
