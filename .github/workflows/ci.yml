@@ -44,13 +44,20 @@ jobs:
         shell: bash
         run: |
           python -m py_compile \
+            ollama/scripts/executar_experimento.py \
             ollama/scripts/extrair_codigo.py \
             ollama/scripts/gerar_referencias_clbg.py \
+            ollama/scripts/test_executar_experimento.py \
             ollama/scripts/test_extrair_codigo.py \
             ollama/scripts/test_gera_codigo_e2e.py \
             ollama/scripts/test_validar_codigo.py \
             ollama/scripts/validar_codigo.py \
             ollama/atualiza_aprovados.py
+
+      - name: Check experimental orchestrator dry-run
+        shell: bash
+        run: |
+          python ollama/scripts/executar_experimento.py --mode all --max-repairs 2 --dry-run
 
       - name: Verify CLBG canonical and edge-case references
         shell: bash

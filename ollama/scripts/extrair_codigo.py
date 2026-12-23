@@ -143,6 +143,124 @@ def prepare_prompt(raw_prompt: str, lang: str) -> tuple[str, str]:
     return system_prompt, cleaned + output_reminder
 
 
+def prepare_direct_prompt(guide_prompt: str, lang: str, strategy: str = "cot") -> tuple[str, str]:
+    """
+    Converte um guide prompt (meta-prompts/<problema>/<estrategia>-<lang>.txt)
+    para geração DIRETA de código em 1 estágio (baseline single-stage),
+    preservando toda a especificação técnica, constantes, formato de saída e
+    exemplos Few-Shot, mas removendo as meta-instruções de geração de prompt.
+    """
+    canonical = normalize_lang(lang)
+    cfg = LANG_CONFIG[canonical]
+    text = guide_prompt.replace("\r\n", "\n").strip()
+
+    # 1) Converte abertura "You will generate a prompt for an LLM to implement ..." -> "Implement ..."
+    text = re.sub(
+        r"^\s*You will generate a prompt for an LLM to\s+implement\b",
+        "Implement",
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    # 2) Remove bloco final "IMPORTANT: Your output must be only the generated prompt text..."
+    text = re.sub(
+        r"\n*IMPORTANT:\s*Your output must be only the generated prompt text.*$",
+        "",
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+
+    # 3) Adapta bloco de meta-instrução da técnica para instrução direta de geração de código
+    if strategy.lower() == "cot":
+        direct_tech = (
+            "Before writing the final code, briefly reason step by step through "
+            "the algorithm requirements, edge cases, and exact output formatting."
+        )
+    else:
+        direct_tech = (
+            "Use the example code above only as a structural reference "
+            "(command-line argument reading, program organization, and stdout formatting), "
+            "implementing the target problem's own algorithm and exact values."
+        )
+
+    text = re.sub(
+        r"You will generate a prompt using the\b.*?(?=\n\nThe generated prompt must ensure|\Z)",
+        direct_tech,
+        text,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+
+    # 4) Converte "The generated prompt must ensure that the <LANG> code that the target LLM will produce:"
+    text = re.sub(
+        r"The generated prompt must ensure that the [^\n:]+ code that the target\s+LLM will produce:",
+        f"Your {cfg['display']} implementation must satisfy all of the following:",
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    text = text.strip()
+
+    system_prompt = (
+        f"You are an expert {cfg['display']} programmer. "
+        f"Implement a complete, self-contained, runnable {cfg['display']} program "
+        "that strictly follows every requirement in the specification. "
+        f"Return your final solution inside a single fenced Markdown code block "
+        f"using ```{cfg['fence_tag']} ... ```. "
+        "Do not omit code, do not leave placeholders, and do not add extra code blocks."
+    )
+
+    output_reminder = (
+        f"\n\n---\nOutput Instructions:\n"
+        f"Provide the complete, standalone {cfg['display']} implementation inside a single "
+        f"```{cfg['fence_tag']} code block. Ensure it compiles and runs without placeholders."
+    )
+    return system_prompt, text + output_reminder
+
+
+def build_repair_prompt(
+    original_user_prompt: str,
+    previous_code: str,
+    feedback: str,
+    lang: str,
+    attempt: int,
+) -> tuple[str, str]:
+    """
+    Constrói o prompt de reparo iterativo (Item 8) fornecendo ao modelo de código
+    a especificação original, a tentativa anterior e o diagnóstico concreto de
+    extração, compilação, execução ou validação.
+    """
+    canonical = normalize_lang(lang)
+    cfg = LANG_CONFIG[canonical]
+
+    system_prompt = (
+        f"You are an expert {cfg['display']} programmer debugging a failed solution. "
+        "Fix all reported issues while strictly preserving all specification requirements. "
+        f"Return the COMPLETE corrected {cfg['display']} program inside a single fenced "
+        f"Markdown code block using ```{cfg['fence_tag']} ... ```. "
+        "Do not return a partial diff or placeholders."
+    )
+
+    prev_section = (
+        f"```{cfg['fence_tag']}\n{previous_code.strip()}\n```"
+        if previous_code.strip()
+        else "(No valid code block was extracted from your previous response.)"
+    )
+
+    repair_prompt = (
+        f"{original_user_prompt.strip()}\n\n"
+        f"---\n"
+        f"### Repair Iteration {attempt}\n"
+        f"Your previous attempt failed validation.\n\n"
+        f"#### Previous Attempt:\n"
+        f"{prev_section}\n\n"
+        f"#### Diagnostic Feedback:\n"
+        f"{feedback.strip()}\n\n"
+        f"Fix the issue completely and return the full, standalone, runnable "
+        f"{cfg['display']} program inside a single ```{cfg['fence_tag']} code block."
+    )
+    return system_prompt, repair_prompt
+
+
 def parse_fenced_blocks(text: str) -> list[CodeBlock]:
     """Extrai todos os blocos cercados (``` ou ~~~), inclusive indentados ou truncados."""
     blocks: list[CodeBlock] = []
@@ -415,13 +533,21 @@ def cmd_build_request(args: argparse.Namespace) -> int:
     with open(args.prompt_file, encoding="utf-8", errors="replace") as f:
         raw_prompt = f.read()
 
-    system_prompt, user_prompt = prepare_prompt(raw_prompt, args.lang)
-    payload = {
+    if args.direct:
+        system_prompt, user_prompt = prepare_direct_prompt(
+            raw_prompt, args.lang, strategy=args.strategy
+        )
+    else:
+        system_prompt, user_prompt = prepare_prompt(raw_prompt, args.lang)
+
+    payload: dict[str, Any] = {
         "model": args.model,
         "system": system_prompt,
         "prompt": user_prompt,
         "stream": False,
     }
+    if args.seed is not None:
+        payload["options"] = {"seed": args.seed}
     sys.stdout.write(json.dumps(payload, ensure_ascii=True))
     return 0
 
@@ -456,6 +582,7 @@ def cmd_process_response(args: argparse.Namespace) -> int:
     meta = {
         "model": api_data.get("model"),
         "lang": normalize_lang(args.lang),
+        "seed": args.seed,
         "extraction_status": result.status,
         "extraction_method": result.method,
         "blocks_found": result.blocks_found,
@@ -532,7 +659,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_req = sub.add_parser("build-request", help="Prepara o payload JSON para /api/generate")
     p_req.add_argument("--model", required=True, help="Nome do modelo no Ollama")
     p_req.add_argument("--lang", required=True, help="Linguagem alvo (cpp, java, python)")
-    p_req.add_argument("--prompt-file", required=True, help="Caminho do prompt aprovado")
+    p_req.add_argument("--prompt-file", required=True, help="Caminho do prompt aprovado ou meta-prompt")
+    p_req.add_argument("--seed", type=int, default=None, help="Seed determinístico opcional (options.seed)")
+    p_req.add_argument("--direct", action="store_true", help="Converte meta-prompt para geração direta (1 estágio)")
+    p_req.add_argument("--strategy", default="cot", help="Estratégia usada com --direct (cot ou fewshot)")
     p_req.set_defaults(func=cmd_build_request)
 
     p_proc = sub.add_parser("process-response", help="Processa JSON de /api/generate via stdin")
@@ -540,6 +670,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_proc.add_argument("--code-out", required=True, help="Arquivo de saída do código extraído")
     p_proc.add_argument("--raw-out", help="Arquivo para salvar a resposta bruta do modelo")
     p_proc.add_argument("--meta-out", help="Arquivo JSON para salvar metadados da extração")
+    p_proc.add_argument("--seed", type=int, default=None, help="Seed usado na requisição (para telemetria)")
     p_proc.set_defaults(func=cmd_process_response)
 
     p_re = sub.add_parser("reextract", help="Reexecuta extração a partir de um arquivo .raw.txt")
