@@ -4,10 +4,10 @@ on:
   push:
     branches:
       - main
-      - "feat/**"
   pull_request:
     branches:
       - main
+  workflow_dispatch:
 
 jobs:
   test:
@@ -74,6 +74,7 @@ jobs:
               ],
               capture_output=True,
               text=True,
+              encoding="utf-8",
               check=True,
           )
           req = json.loads(proc.stdout)

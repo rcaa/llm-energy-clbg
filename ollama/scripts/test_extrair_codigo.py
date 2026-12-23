@@ -173,7 +173,7 @@ class TestExtractCode(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             prompt_path = os.path.join(tmp, "prompt.txt")
             with open(prompt_path, "w", encoding="utf-8") as f:
-                f.write("<think>draft</think>\n### Prompt Structure\nSolve fasta.\n")
+                f.write("<think>draft</think>\n### Prompt Structure\nCompute digits of π using Python’s int.\n")
             stdout = io.StringIO()
             with patch("sys.stdout", stdout):
                 rc = ec.main([
@@ -183,11 +183,14 @@ class TestExtractCode(unittest.TestCase):
                     "--prompt-file", prompt_path,
                 ])
             self.assertEqual(rc, 0)
-            payload = json.loads(stdout.getvalue())
+            raw_json = stdout.getvalue()
+            raw_json.encode("ascii")  # garante saída segura mesmo em console cp1252
+            payload = json.loads(raw_json)
             self.assertEqual(payload["model"], "llama3.1-8b-temp0")
             self.assertFalse(payload["stream"])
             self.assertIn("C++", payload["system"])
             self.assertTrue(payload["prompt"].startswith("### Prompt Structure"))
+            self.assertIn("π", payload["prompt"])
 
     def test_cli_process_response_saves_raw_and_meta(self):
         api_payload = json.dumps({
