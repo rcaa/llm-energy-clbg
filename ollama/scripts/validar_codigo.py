@@ -81,7 +81,7 @@ PYTHON_RUN_FLAGS = ["-OO"]
 
 PAREADO = {
     "llama3.1-8b": "qwen3-1.7b",
-    "stable-code-3b": "gemma3-4b",
+    "qwen2.5-coder-3b": "gemma3-4b",
     "qwen2.5-coder-7b": "mistral-7b",
     "codegemma-7b": "ministral-3.3b",
 }

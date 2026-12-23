@@ -227,7 +227,7 @@ class TestExtractCode(unittest.TestCase):
 
     def test_cli_process_response_no_code_writes_explicit_marker(self):
         api_payload = json.dumps({
-            "model": "stable-code-3b-temp0",
+            "model": "qwen2.5-coder-3b-temp0",
             "response": "This Python solution adheres precisely to the requirements.",
             "done": True,
             "done_reason": "stop",
