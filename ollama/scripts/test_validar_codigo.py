@@ -501,6 +501,59 @@ class TestMultiCaseEdgeValidation(unittest.TestCase):
             self.assertEqual(res_bad.diff_correto, "nao")
             self.assertEqual(res_bad.casos_aprovados_str, "0/3")
 
+    def test_processa_parallel_workers_matches_sequential_csv_exactly(self):
+        valid_spectral = (
+            "import math, sys\n"
+            "def eval_A(i, j): return 1.0 / ((i + j) * (i + j + 1) // 2 + i + 1)\n"
+            "def at_a(u):\n"
+            "    n = len(u)\n"
+            "    au = [sum(eval_A(i, j) * u[j] for j in range(n)) for i in range(n)]\n"
+            "    return [sum(eval_A(j, i) * au[j] for j in range(n)) for i in range(n)]\n"
+            "n = int(sys.argv[1])\n"
+            "u = [1.0] * n\n"
+            "for _ in range(10):\n"
+            "    v = at_a(u); u = at_a(v)\n"
+            "print(f'{math.sqrt(sum(a*b for a,b in zip(u,v)) / sum(b*b for b in v)):.9f}')\n"
+        )
+        samples = [
+            ("codegemma-7b", "cot", "temp_0", valid_spectral),
+            ("codegemma-7b", "fewshot", "temp_0.7", "print('1.274219991')\n"),
+            ("llama3.1-8b", "cot", "temp_0", "def broken(:\n  pass\n"),
+            ("qwen2.5-coder-3b", "fewshot", "temp_0", valid_spectral),
+        ]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            for model, strat, temp_dir, code in samples:
+                d = os.path.join(tmp, "codigo-final", "spectral-norm", model, strat, temp_dir)
+                os.makedirs(d, exist_ok=True)
+                with open(os.path.join(d, "spectral-norm.py"), "w", encoding="utf-8") as f:
+                    f.write(code)
+
+            out_seq = os.path.join(tmp, "out_seq")
+            out_par = os.path.join(tmp, "out_par")
+
+            rows_seq = vc.processa("spectral-norm", suite="all", workers=1, base_dir=tmp, out_dir=out_seq)
+            rows_par = vc.processa("spectral-norm", suite="all", workers=4, base_dir=tmp, out_dir=out_par)
+
+            self.assertEqual(len(rows_seq), 4)
+            self.assertEqual(rows_seq, rows_par)
+            self.assertEqual(
+                [r["diff_correto"] for r in rows_par],
+                ["sim", "nao", "-", "sim"],
+            )
+            self.assertEqual(
+                [r["casos_aprovados"] for r in rows_par],
+                ["3/3", "1/3", "0/3", "3/3"],
+            )
+
+            csv_seq = os.path.join(out_seq, "avaliacao_codigo_spectral-norm.csv")
+            csv_par = os.path.join(out_par, "avaliacao_codigo_spectral-norm.csv")
+            with open(csv_seq, "rb") as f1, open(csv_par, "rb") as f2:
+                self.assertEqual(f1.read(), f2.read())
+
+            with self.assertRaises(ValueError):
+                vc.processa("spectral-norm", suite="all", workers=0, base_dir=tmp, out_dir=out_par)
+
 
 if __name__ == "__main__":
     unittest.main()

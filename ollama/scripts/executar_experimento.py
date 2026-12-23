@@ -213,6 +213,45 @@ def _read_approved_combos(aprovados_path: str) -> list[tuple[str, str, str]]:
     return combos
 
 
+def order_experiment_plan(
+    tasks: list[ExperimentTask],
+    group_by_model: bool = True,
+) -> list[ExperimentTask]:
+    """
+    Ordena as tarefas do plano experimental.
+
+    Quando `group_by_model=True`, agrupa tarefas pelo mesmo modelo Ollama
+    (`code_model`, `temperatura`) para evitar recargas repetidas de pesos na
+    VRAM (*model thrashing*), mantendo ordem determinística internamente.
+    """
+    if not group_by_model:
+        return list(tasks)
+    return sorted(
+        tasks,
+        key=lambda t: (
+            t.code_model,
+            t.temperatura,
+            t.ollama_model_name,
+            t.mode,
+            t.problema,
+            t.estrategia,
+            t.linguagem,
+            t.prompt_source,
+        ),
+    )
+
+
+def count_model_switches(tasks: list[ExperimentTask]) -> int:
+    """Conta quantas transições de modelo Ollama ocorrem ao longo da lista de tarefas."""
+    if len(tasks) <= 1:
+        return 0
+    return sum(
+        1
+        for prev, cur in zip(tasks, tasks[1:])
+        if prev.ollama_model_name != cur.ollama_model_name
+    )
+
+
 def build_experiment_plan(
     base_dir: str,
     mode: str,
@@ -224,6 +263,7 @@ def build_experiment_plan(
     languages: list[str],
     samples_temp0: int = 1,
     samples_temp07: int = 5,
+    group_by_model: bool = True,
 ) -> list[ExperimentTask]:
     """Constrói o plano experimental para modo paired, crossed, direct ou all."""
     if mode not in ("paired", "crossed", "direct", "all"):
@@ -300,7 +340,7 @@ def build_experiment_plan(
                                     )
                                 )
 
-    return tasks
+    return order_experiment_plan(tasks, group_by_model=group_by_model)
 
 
 # ------------------------- Cliente HTTP do Ollama --------------------------
@@ -838,6 +878,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--country", default="BRA", help="Código ISO do país para CodeCarbon (padrão: BRA)")
     parser.add_argument(
+        "--group-by-model",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help=(
+            "Agrupa tarefas pelo mesmo modelo Ollama para evitar trocas repetidas "
+            "na VRAM (padrão: ativado; use --no-group-by-model para preservar ordem por problema)"
+        ),
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Exibe o plano experimental (contagem de tarefas/amostras/chamadas máximas) sem chamar o Ollama",
@@ -868,10 +917,12 @@ def main(argv: list[str] | None = None) -> int:
         languages=_parse_csv_list(args.languages),
         samples_temp0=args.samples_temp0,
         samples_temp07=args.samples_temp07,
+        group_by_model=args.group_by_model,
     )
 
     total_samples = sum(t.n_samples for t in tasks)
     max_calls = total_samples * (args.max_repairs + 1)
+    model_switches = count_model_switches(tasks)
 
     if args.dry_run:
         by_mode: dict[str, int] = defaultdict(int)
@@ -885,6 +936,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  Chamadas máximas:    {max_calls}")
         print(f"  Base seed:           {args.base_seed}")
         print(f"  Suite validação:     {args.suite}")
+        print(
+            f"  Agrupar por modelo:  {'sim' if args.group_by_model else 'nao'} "
+            f"({model_switches} troca(s) de modelo)"
+        )
         return 0
 
     if not tasks:
@@ -921,6 +976,8 @@ def main(argv: list[str] | None = None) -> int:
         "base_seed": args.base_seed,
         "max_repairs": args.max_repairs,
         "suite": args.suite,
+        "group_by_model": args.group_by_model,
+        "model_switches": model_switches,
         "track_inference_energy": args.track_inference_energy,
         "country_iso_code": args.country,
         "n_tasks": len(tasks),

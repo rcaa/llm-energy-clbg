@@ -6,6 +6,7 @@ judge/avaliacao-codigo/avaliacao_codigo_<problema>.csv.
 
 Uso:
   python3 scripts/validar_codigo.py <problema> [<problema> ...]
+  python3 scripts/validar_codigo.py --workers 4 binary-trees mandelbrot pidigits fasta
   python3 scripts/validar_codigo.py --suite canonical pidigits
   python3 scripts/validar_codigo.py --check-env
   ex: python3 scripts/validar_codigo.py binary-trees mandelbrot pidigits fasta spectral-norm fannkuch-redux
@@ -25,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # ollama/
@@ -552,26 +554,17 @@ def check_env() -> dict[str, bool]:
     return status
 
 
-def processa(problema: str, suite: str = "all") -> None:
-    if problema not in VALIDACAO:
-        print(f"!! sem parametros de validacao para '{problema}', pulando")
-        return
-
-    cfg = VALIDACAO[problema]
-    casos = obter_casos(problema, suite=suite)
-    codigo_dir = os.path.join(BASE_DIR, "codigo-final", problema)
-    if not os.path.isdir(codigo_dir):
-        print(f"!! {codigo_dir} nao existe, pulando")
-        return
-
-    linhas = []
+def _coletar_itens_validacao(problema: str, codigo_dir: str) -> list[dict[str, str]]:
+    """Lista todos os arquivos-fonte de um problema em ordem determinística."""
+    itens: list[dict[str, str]] = []
     for modelo_codigo in sorted(os.listdir(codigo_dir)):
         modelo_prompt = PAREADO.get(modelo_codigo, "?")
         modelo_dir = os.path.join(codigo_dir, modelo_codigo)
         if not os.path.isdir(modelo_dir):
             continue
-        for raiz, _dirs, arquivos in os.walk(modelo_dir):
-            for nome in arquivos:
+        for raiz, dirs, arquivos in os.walk(modelo_dir):
+            dirs.sort()
+            for nome in sorted(arquivos):
                 ext = nome.rsplit(".", 1)[-1]
                 if nome != f"{problema}.{ext}" or ext not in VALIDADORES:
                     continue
@@ -580,28 +573,103 @@ def processa(problema: str, suite: str = "all") -> None:
                 estrategia, temp_dir = rel.split(os.sep)
                 temperatura = temp_dir.replace("temp_", "")
                 linguagem = EXT_TO_LANG[ext]
-
-                print(f">> {problema}/{modelo_codigo}/{estrategia}/{temperatura}/{linguagem} ({suite})")
-                with tempfile.TemporaryDirectory() as tmpdir:
-                    res = valida_casos(ext, caminho, casos, cfg["tool"], tmpdir, problema=problema)
-
-                linhas.append({
-                    "algoritmo": problema,
+                itens.append({
+                    "problema": problema,
                     "modelo_prompt": modelo_prompt,
                     "modelo_codigo": modelo_codigo,
                     "estrategia": estrategia,
                     "temperatura": temperatura,
                     "linguagem": linguagem,
-                    "compilou": res.compilou,
-                    "executou": res.executou,
-                    "diff_correto": res.diff_correto,
-                    "motivo_falha": res.motivo_falha,
-                    "casos_aprovados": res.casos_aprovados_str,
-                    "casos_falhos": res.casos_falhos_str,
+                    "ext": ext,
+                    "caminho": caminho,
                 })
+    return itens
 
-    os.makedirs(OUT_DIR, exist_ok=True)
-    csv_path = os.path.join(OUT_DIR, f"avaliacao_codigo_{problema}.csv")
+
+def _validar_item(
+    item: dict[str, str],
+    casos: list[ValidationCase],
+    tool: str,
+) -> dict[str, str]:
+    """Compila e valida um único arquivo-fonte em diretório temporário isolado."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        res = valida_casos(
+            item["ext"],
+            item["caminho"],
+            casos,
+            tool,
+            tmpdir,
+            problema=item["problema"],
+        )
+    return {
+        "algoritmo": item["problema"],
+        "modelo_prompt": item["modelo_prompt"],
+        "modelo_codigo": item["modelo_codigo"],
+        "estrategia": item["estrategia"],
+        "temperatura": item["temperatura"],
+        "linguagem": item["linguagem"],
+        "compilou": res.compilou,
+        "executou": res.executou,
+        "diff_correto": res.diff_correto,
+        "motivo_falha": res.motivo_falha,
+        "casos_aprovados": res.casos_aprovados_str,
+        "casos_falhos": res.casos_falhos_str,
+    }
+
+
+def processa(
+    problema: str,
+    suite: str = "all",
+    workers: int = 1,
+    base_dir: str | None = None,
+    out_dir: str | None = None,
+) -> list[dict[str, str]]:
+    if workers < 1:
+        raise ValueError(f"workers deve ser >= 1, recebido {workers}")
+    if problema not in VALIDACAO:
+        print(f"!! sem parametros de validacao para '{problema}', pulando")
+        return []
+
+    root_dir = base_dir if base_dir is not None else BASE_DIR
+    dest_dir = out_dir if out_dir is not None else OUT_DIR
+
+    cfg = VALIDACAO[problema]
+    casos = obter_casos(problema, suite=suite)
+    codigo_dir = os.path.join(root_dir, "codigo-final", problema)
+    if not os.path.isdir(codigo_dir):
+        print(f"!! {codigo_dir} nao existe, pulando")
+        return []
+
+    itens = _coletar_itens_validacao(problema, codigo_dir)
+
+    if workers == 1 or len(itens) <= 1:
+        linhas = []
+        for item in itens:
+            print(
+                f">> {problema}/{item['modelo_codigo']}/{item['estrategia']}/"
+                f"{item['temperatura']}/{item['linguagem']} ({suite})"
+            )
+            linhas.append(_validar_item(item, casos, cfg["tool"]))
+    else:
+        max_workers = min(workers, len(itens))
+        print(
+            f">> {problema}: validando {len(itens)} arquivo(s) em paralelo "
+            f"(suite={suite}, workers={max_workers})"
+        )
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            # executor.map preserva exatamente a ordem determinística de `itens`
+            linhas = list(
+                executor.map(lambda it: _validar_item(it, casos, cfg["tool"]), itens)
+            )
+        for item, linha in zip(itens, linhas):
+            print(
+                f"   [ok={linha['diff_correto']}] {problema}/{item['modelo_codigo']}/"
+                f"{item['estrategia']}/{item['temperatura']}/{item['linguagem']} "
+                f"({linha['casos_aprovados']})"
+            )
+
+    os.makedirs(dest_dir, exist_ok=True)
+    csv_path = os.path.join(dest_dir, f"avaliacao_codigo_{problema}.csv")
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=[
             "algoritmo", "modelo_prompt", "modelo_codigo", "estrategia", "temperatura",
@@ -612,7 +680,8 @@ def processa(problema: str, suite: str = "all") -> None:
         writer.writerows(linhas)
 
     corretos = sum(1 for l in linhas if l["diff_correto"] == "sim")
-    print(f"{problema} (suite={suite}): {corretos}/{len(linhas)} corretos -> {csv_path}\n")
+    print(f"{problema} (suite={suite}, workers={workers}): {corretos}/{len(linhas)} corretos -> {csv_path}\n")
+    return linhas
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -629,11 +698,20 @@ def main(argv: list[str] | None = None) -> int:
         help="Conjunto de casos: 'all' (canônico + casos de borda) ou 'canonical' (apenas N oficial)",
     )
     parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Número de workers paralelos na CPU para validação em lote (padrão: 1; ex.: 4 ou 8)",
+    )
+    parser.add_argument(
         "problemas",
         nargs="*",
         help="Problemas CLBG a validar (ex.: binary-trees mandelbrot pidigits fasta spectral-norm fannkuch-redux)",
     )
     args = parser.parse_args(argv)
+
+    if args.workers < 1:
+        parser.error("--workers deve ser >= 1")
 
     if args.check_env:
         status = check_env()
@@ -647,7 +725,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     for p in args.problemas:
-        processa(p, suite=args.suite)
+        processa(p, suite=args.suite, workers=args.workers)
     return 0
 
 
