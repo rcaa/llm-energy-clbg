@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import gerar_referencias_clbg as grc
 import validar_codigo as vc
 
 
@@ -205,6 +206,160 @@ class TestRealToolchainValidation(unittest.TestCase):
                     src, "30", ref, "diff", tmp, problema="fasta"
                 )
                 self.assertEqual((compilou, executou, diff_ok), ("sim", "sim", "sim"), motivo)
+
+
+class TestMultiCaseEdgeValidation(unittest.TestCase):
+    def test_oracles_match_canonical_and_edge_reference_files(self):
+        self.assertEqual(grc.generate_or_verify(verify_only=True), 0)
+
+    def test_obter_casos_suites(self):
+        for problema in ("binary-trees", "mandelbrot", "pidigits", "fasta"):
+            canonical = vc.obter_casos(problema, suite="canonical")
+            all_cases = vc.obter_casos(problema, suite="all")
+            self.assertEqual(len(canonical), 1)
+            self.assertEqual(len(all_cases), 3)
+            self.assertTrue(all_cases[0].canonical)
+            self.assertFalse(all_cases[1].canonical)
+
+    def test_pidigits_edge_case_catches_real_codegemma_padding_bug(self):
+        slm_src = os.path.join(
+            vc.BASE_DIR,
+            "codigo-final",
+            "pidigits",
+            "codegemma-7b",
+            "cot",
+            "temp_0",
+            "pidigits.py",
+        )
+        if not os.path.isfile(slm_src):
+            self.skipTest("Artefato real de pidigits não disponível")
+
+        spec_compliant = (
+            "import sys\n"
+            "n = int(sys.argv[1])\n"
+            "q, r, t, k = 1, 0, 1, 0\n"
+            "i = 0\n"
+            "buf = []\n"
+            "while i < n:\n"
+            "    k += 1; k2 = 2 * k + 1\n"
+            "    r = (r + 2 * q) * k2; t *= k2; q *= k\n"
+            "    if q > r: continue\n"
+            "    d = (q * 3 + r) // t\n"
+            "    if d != (q * 4 + r) // t: continue\n"
+            "    buf.append(str(d)); i += 1\n"
+            "    if len(buf) == 10:\n"
+            "        print(f\"{''.join(buf)}\\t:{i}\"); buf = []\n"
+            "    q *= 10; r = (r - t * d) * 10\n"
+            "if buf:\n"
+            "    print(f\"{''.join(buf):<10}\\t:{i}\")\n"
+        )
+
+        casos_all = vc.obter_casos("pidigits", suite="all")
+        casos_can = vc.obter_casos("pidigits", suite="canonical")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ok_src = os.path.join(tmp, "pidigits_ok.py")
+            with open(ok_src, "w", encoding="utf-8") as f:
+                f.write(spec_compliant)
+            res_ok = vc.valida_casos("py", ok_src, casos_all, "diff", tmp, problema="pidigits")
+        self.assertEqual(res_ok.diff_correto, "sim", res_ok.motivo_falha)
+        self.assertEqual(res_ok.casos_aprovados_str, "3/3")
+        self.assertEqual(res_ok.casos_falhos, [])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            res_slm_can = vc.valida_casos("py", slm_src, casos_can, "diff", tmp, problema="pidigits")
+        self.assertEqual(res_slm_can.diff_correto, "sim")
+        self.assertEqual(res_slm_can.casos_aprovados_str, "1/1")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            res_slm_all = vc.valida_casos("py", slm_src, casos_all, "diff", tmp, problema="pidigits")
+        self.assertEqual(res_slm_all.diff_correto, "nao")
+        self.assertEqual(res_slm_all.casos_aprovados_str, "2/3")
+        self.assertTrue(any("N=27" in f for f in res_slm_all.casos_falhos))
+
+    def test_binary_trees_edge_case_catches_missing_min_depth_floor(self):
+        # Implementação propositalmente sem max(min_depth + 2, n): passa N=10 e N=7, falha N=4
+        buggy_code = (
+            "import sys\n"
+            "def make_tree(d): return (make_tree(d-1), make_tree(d-1)) if d > 0 else (None, None)\n"
+            "def check(node): return 1 if node[0] is None else 1 + check(node[0]) + check(node[1])\n"
+            "n = int(sys.argv[1])\n"
+            "min_depth = 4\n"
+            "max_depth = n\n"  # BUG: deveria ser max(min_depth + 2, n)
+            "stretch = max_depth + 1\n"
+            "print(f'stretch tree of depth {stretch}\\t check: {check(make_tree(stretch))}')\n"
+            "ll = make_tree(max_depth)\n"
+            "for d in range(min_depth, max_depth + 1, 2):\n"
+            "    it = 1 << (max_depth - d + min_depth)\n"
+            "    c = sum(check(make_tree(d)) for _ in range(it))\n"
+            "    print(f'{it}\\t trees of depth {d}\\t check: {c}')\n"
+            "print(f'long lived tree of depth {max_depth}\\t check: {check(ll)}')\n"
+        )
+        casos = vc.obter_casos("binary-trees", suite="all")
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "binary-trees.py")
+            with open(src, "w", encoding="utf-8") as f:
+                f.write(buggy_code)
+            res = vc.valida_casos("py", src, casos, "diff", tmp, problema="binary-trees")
+        self.assertEqual(res.diff_correto, "nao")
+        self.assertEqual(res.casos_aprovados_str, "2/3")
+        self.assertTrue(any("N=4" in f for f in res.casos_falhos))
+
+    def test_mandelbrot_edge_case_catches_missing_bit_padding(self):
+        # Implementação que omite o último byte parcial quando N % 8 != 0: passa N=200 e N=64, falha N=13
+        buggy_code = (
+            "import sys\n"
+            "n = int(sys.argv[1])\n"
+            "out = bytearray(f'P4\\n{n} {n}\\n'.encode('ascii'))\n"
+            "inv_n = 2.0 / n\n"
+            "for y in range(n):\n"
+            "    ci = y * inv_n - 1.0\n"
+            "    acc = 0; bits = 0\n"
+            "    for x in range(n):\n"
+            "        cr = x * inv_n - 1.5\n"
+            "        zr = zi = tr = ti = 0.0\n"
+            "        for _ in range(50):\n"
+            "            zi = 2.0 * zr * zi + ci; zr = tr - ti + cr\n"
+            "            tr = zr * zr; ti = zi * zi\n"
+            "            if tr + ti > 4.0: break\n"
+            "        acc = (acc << 1) | (1 if tr + ti <= 4.0 else 0)\n"
+            "        bits += 1\n"
+            "        if bits == 8:\n"
+            "            out.append(acc); acc = 0; bits = 0\n"
+            "    # BUG: nao faz flush/padding quando bits > 0\n"
+            "sys.stdout.buffer.write(out)\n"
+        )
+        casos = vc.obter_casos("mandelbrot", suite="all")
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "mandelbrot.py")
+            with open(src, "w", encoding="utf-8") as f:
+                f.write(buggy_code)
+            res = vc.valida_casos("py", src, casos, "cmp", tmp, problema="mandelbrot")
+        self.assertEqual(res.diff_correto, "nao")
+        self.assertEqual(res.casos_aprovados_str, "2/3")
+        self.assertTrue(any("N=13" in f for f in res.casos_falhos))
+
+    def test_fasta_edge_case_catches_extra_newline_on_multiples_of_60(self):
+        # Usa o oráculo oficial, mas injeta uma linha em branco extra quando n == 60
+        buggy_code = (
+            "import os, sys\n"
+            f"sys.path.insert(0, {os.path.dirname(os.path.abspath(__file__))!r})\n"
+            "import gerar_referencias_clbg as grc\n"
+            "n = int(sys.argv[1])\n"
+            "data = grc.oracle_fasta(n)\n"
+            "if n % 60 == 0:\n"
+            "    data += b'\\n'\n"
+            "sys.stdout.buffer.write(data)\n"
+        )
+        casos = vc.obter_casos("fasta", suite="all")
+        with tempfile.TemporaryDirectory() as tmp:
+            src = os.path.join(tmp, "fasta.py")
+            with open(src, "w", encoding="utf-8") as f:
+                f.write(buggy_code)
+            res = vc.valida_casos("py", src, casos, "diff", tmp, problema="fasta")
+        self.assertEqual(res.diff_correto, "nao")
+        self.assertEqual(res.casos_aprovados_str, "2/3")
+        self.assertTrue(any("N=60" in f for f in res.casos_falhos))
 
 
 if __name__ == "__main__":

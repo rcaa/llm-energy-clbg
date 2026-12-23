@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """
-Compila, executa e valida (contra a referência do CLBG) todo código em
-codigo-final/<problema>/, gerando judge/avaliacao-codigo/avaliacao_codigo_<problema>.csv
-no mesmo formato usado antes da reavaliação do judge.
+Compila, executa e valida (contra a referência do CLBG e casos de borda) todo
+código em codigo-final/<problema>/, gerando
+judge/avaliacao-codigo/avaliacao_codigo_<problema>.csv.
 
 Uso:
   python3 scripts/validar_codigo.py <problema> [<problema> ...]
+  python3 scripts/validar_codigo.py --suite canonical pidigits
   python3 scripts/validar_codigo.py --check-env
   ex: python3 scripts/validar_codigo.py binary-trees mandelbrot pidigits fasta
 
-Parâmetros de validação (N, ferramenta de comparação e flags oficiais de
-compilação/execução) seguem as especificações do CLBG e os meta-prompts.
+Parâmetros de validação (N, ferramenta de comparação, casos de borda e flags
+oficiais de compilação/execução) seguem as especificações do CLBG e os
+meta-prompts.
 """
 from __future__ import annotations
 
@@ -23,16 +25,49 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # ollama/
 REF_DIR = os.path.join(BASE_DIR, "judge", "reference-outputs")
 OUT_DIR = os.path.join(BASE_DIR, "judge", "avaliacao-codigo")
 
 VALIDACAO = {
-    "binary-trees": {"N": "10", "ref": "binarytrees-output.txt", "tool": "diff"},
-    "mandelbrot":   {"N": "200", "ref": "mandelbrot-output.txt", "tool": "cmp"},
-    "pidigits":     {"N": "30", "ref": "pidigits-output.txt", "tool": "diff"},
-    "fasta":        {"N": "1000", "ref": "fasta-output.txt", "tool": "diff"},
+    "binary-trees": {
+        "N": "10",
+        "ref": "binarytrees-output.txt",
+        "tool": "diff",
+        "edge_cases": [
+            {"N": "4", "ref": os.path.join("edge-cases", "binary-trees-4.txt"), "desc": "N < min_depth+2"},
+            {"N": "7", "ref": os.path.join("edge-cases", "binary-trees-7.txt"), "desc": "N impar"},
+        ],
+    },
+    "mandelbrot": {
+        "N": "200",
+        "ref": "mandelbrot-output.txt",
+        "tool": "cmp",
+        "edge_cases": [
+            {"N": "13", "ref": os.path.join("edge-cases", "mandelbrot-13.pbm"), "desc": "N nao divisivel por 8"},
+            {"N": "64", "ref": os.path.join("edge-cases", "mandelbrot-64.pbm"), "desc": "N pequeno multiplo de 8"},
+        ],
+    },
+    "pidigits": {
+        "N": "30",
+        "ref": "pidigits-output.txt",
+        "tool": "diff",
+        "edge_cases": [
+            {"N": "27", "ref": os.path.join("edge-cases", "pidigits-27.txt"), "desc": "nao multiplo de 10 (padding)"},
+            {"N": "100", "ref": os.path.join("edge-cases", "pidigits-100.txt"), "desc": "100 digitos"},
+        ],
+    },
+    "fasta": {
+        "N": "1000",
+        "ref": "fasta-output.txt",
+        "tool": "diff",
+        "edge_cases": [
+            {"N": "25", "ref": os.path.join("edge-cases", "fasta-25.txt"), "desc": "linhas finais parciais"},
+            {"N": "60", "ref": os.path.join("edge-cases", "fasta-60.txt"), "desc": "multiplos exatos de 60"},
+        ],
+    },
 }
 
 # Flags oficiais/padrão do CLBG por linguagem e problema
@@ -60,7 +95,7 @@ _GMP_MISSING_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Remove comentários Java preservando strings e literais de char
+# Remove comentários Java e mascara strings/chars para evitar falsos positivos
 _JAVA_TOKEN_RE = re.compile(
     r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|//[^\r\n]*|/\*.*?\*/',
     re.DOTALL,
@@ -74,6 +109,62 @@ _JAVA_ANY_CLASS_RE = re.compile(
 _JAVA_MAIN_METHOD_RE = re.compile(
     r"\bpublic\s+static\s+void\s+main\s*\(\s*String(?:\s*\[\s*\]|\s*\.\.\.)"
 )
+
+
+@dataclass
+class ValidationCase:
+    n: str
+    ref_path: str
+    desc: str
+    canonical: bool = False
+
+
+@dataclass
+class ValidationSummary:
+    compilou: str
+    executou: str
+    diff_correto: str
+    motivo_falha: str
+    casos_aprovados: int
+    casos_total: int
+    casos_falhos: list[str]
+
+    @property
+    def casos_aprovados_str(self) -> str:
+        return f"{self.casos_aprovados}/{self.casos_total}"
+
+    @property
+    def casos_falhos_str(self) -> str:
+        return "; ".join(self.casos_falhos)
+
+
+def obter_casos(problema: str, suite: str = "all") -> list[ValidationCase]:
+    """Retorna a lista de casos de validação (canônico + casos de borda) para o problema."""
+    if problema not in VALIDACAO:
+        raise ValueError(f"Problema não suportado: {problema!r}")
+    if suite not in ("all", "canonical"):
+        raise ValueError(f"Suite inválida: {suite!r}. Use 'all' ou 'canonical'.")
+
+    cfg = VALIDACAO[problema]
+    casos = [
+        ValidationCase(
+            n=cfg["N"],
+            ref_path=os.path.join(REF_DIR, cfg["ref"]),
+            desc="canonico CLBG",
+            canonical=True,
+        )
+    ]
+    if suite == "all":
+        for ec in cfg.get("edge_cases", []):
+            casos.append(
+                ValidationCase(
+                    n=ec["N"],
+                    ref_path=os.path.join(REF_DIR, ec["ref"]),
+                    desc=ec["desc"],
+                    canonical=False,
+                )
+            )
+    return casos
 
 
 def trunca(txt: str, n: int = 200) -> str:
@@ -114,7 +205,6 @@ def extract_java_main_class(codigo: str) -> tuple[str | None, bool]:
     if len(classes) == 1:
         return classes[0].group(1), False
 
-    # Se há múltiplas classes package-private, escolhe a que contém main()
     for i, match in enumerate(classes):
         start = match.end()
         end = classes[i + 1].start() if i + 1 < len(classes) else len(sem_comentarios)
@@ -173,11 +263,9 @@ def compara(saida_path: str, ref_path: str, tool: str) -> tuple[bool, str]:
             cmd.append("--strip-trailing-cr")
         cmd.extend([saida_path, ref_path])
         resultado = subprocess.run(cmd, capture_output=True, text=True)
-        # diff e cmp retornam 0 (iguais), 1 (diferentes), >=2 ou negativo (erro do utilitário)
         if resultado.returncode in (0, 1):
             return (resultado.returncode == 0), ""
 
-    # Fallback puro em Python caso diff/cmp não estejam no PATH ou falhem ao executar
     if tool == "cmp":
         return filecmp.cmp(saida_path, ref_path, shallow=False), ""
 
@@ -187,6 +275,162 @@ def compara(saida_path: str, ref_path: str, tool: str) -> tuple[bool, str]:
         return (f_out.read().splitlines() == f_ref.read().splitlines()), ""
 
 
+def _executa_casos(
+    run_cmd_prefix: list[str],
+    compilou_label: str,
+    casos: list[ValidationCase],
+    tool: str,
+    tmpdir: str,
+) -> ValidationSummary:
+    """Executa o binário/script já compilado para cada caso de validação."""
+    aprovados = 0
+    falhos: list[str] = []
+    erros_execucao: list[str] = []
+
+    for idx, caso in enumerate(casos):
+        if not os.path.isfile(caso.ref_path):
+            falhos.append(f"N={caso.n} (referencia ausente: {os.path.basename(caso.ref_path)})")
+            continue
+
+        saida_path = os.path.join(tmpdir, f"output_{idx}.txt")
+        try:
+            with open(saida_path, "wb") as f:
+                exe = subprocess.run(
+                    [*run_cmd_prefix, caso.n],
+                    stdin=subprocess.DEVNULL,
+                    stdout=f,
+                    stderr=subprocess.PIPE,
+                    timeout=TIMEOUT,
+                )
+        except subprocess.TimeoutExpired:
+            msg = f"N={caso.n}: timeout ({TIMEOUT}s)"
+            falhos.append(msg)
+            erros_execucao.append(msg)
+            continue
+
+        if exe.returncode != 0:
+            err = trunca(exe.stderr.decode(errors="replace")) or f"exit {exe.returncode}"
+            falhos.append(f"N={caso.n} (erro execucao)")
+            erros_execucao.append(f"N={caso.n}: {err}")
+            continue
+
+        ok, _ = compara(saida_path, caso.ref_path, tool)
+        if ok:
+            aprovados += 1
+        else:
+            falhos.append(f"N={caso.n} ({caso.desc})")
+
+    total = len(casos)
+    executou = "nao" if erros_execucao else "sim"
+    if aprovados == total:
+        diff_correto = "sim"
+        motivo = ""
+    elif erros_execucao and aprovados == 0 and len(erros_execucao) == total:
+        diff_correto = "-"
+        motivo = erros_execucao[0]
+    else:
+        diff_correto = "nao"
+        motivo = erros_execucao[0] if erros_execucao else f"falha em: {'; '.join(falhos)}"
+
+    return ValidationSummary(
+        compilou=compilou_label,
+        executou=executou,
+        diff_correto=diff_correto,
+        motivo_falha=motivo,
+        casos_aprovados=aprovados,
+        casos_total=total,
+        casos_falhos=falhos,
+    )
+
+
+def valida_casos(
+    ext: str,
+    src: str,
+    casos: list[ValidationCase],
+    tool: str,
+    tmpdir: str,
+    problema: str | None = None,
+) -> ValidationSummary:
+    """Compila uma única vez e valida `src` contra todos os casos informados."""
+    total = len(casos)
+
+    if ext == "cpp":
+        bin_name = "prog.exe" if sys.platform == "win32" else "prog"
+        binario = os.path.join(tmpdir, bin_name)
+        cmd = build_cpp_compile_command(src, binario, problema=problema)
+        comp = subprocess.run(cmd, capture_output=True, text=True)
+        if comp.returncode != 0:
+            return ValidationSummary(
+                compilou="nao",
+                executou="-",
+                diff_correto="-",
+                motivo_falha=_format_cpp_compile_error(comp.stderr),
+                casos_aprovados=0,
+                casos_total=total,
+                casos_falhos=[],
+            )
+        return _executa_casos([binario], "sim", casos, tool, tmpdir)
+
+    if ext == "java":
+        with open(src, encoding="utf-8", errors="replace") as f:
+            codigo = f.read()
+        classe, _is_public = extract_java_main_class(codigo)
+        if not classe:
+            return ValidationSummary(
+                compilou="nao",
+                executou="-",
+                diff_correto="-",
+                motivo_falha="nenhuma classe Java encontrada",
+                casos_aprovados=0,
+                casos_total=total,
+                casos_falhos=[],
+            )
+        java_path = os.path.join(tmpdir, f"{classe}.java")
+        shutil.copy(src, java_path)
+        comp = subprocess.run(
+            ["javac", *JAVA_COMPILE_FLAGS, java_path],
+            capture_output=True,
+            text=True,
+        )
+        if comp.returncode != 0:
+            return ValidationSummary(
+                compilou="nao",
+                executou="-",
+                diff_correto="-",
+                motivo_falha=f"erro de compilacao: {trunca(comp.stderr)}",
+                casos_aprovados=0,
+                casos_total=total,
+                casos_falhos=[],
+            )
+        return _executa_casos(["java", "-cp", tmpdir, classe], "sim", casos, tool, tmpdir)
+
+    if ext == "py":
+        import py_compile
+
+        try:
+            py_compile.compile(src, doraise=True)
+        except py_compile.PyCompileError as e:
+            return ValidationSummary(
+                compilou="nao",
+                executou="-",
+                diff_correto="-",
+                motivo_falha=trunca(str(e)),
+                casos_aprovados=0,
+                casos_total=total,
+                casos_falhos=[],
+            )
+        return _executa_casos(
+            [sys.executable, *PYTHON_RUN_FLAGS, src],
+            "sim(sintaxe)",
+            casos,
+            tool,
+            tmpdir,
+        )
+
+    raise ValueError(f"Extensão não suportada: {ext!r}")
+
+
+# Wrappers de compatibilidade para validação de caso único
 def valida_cpp(
     src: str,
     n: str,
@@ -195,30 +439,11 @@ def valida_cpp(
     tmpdir: str,
     problema: str | None = None,
 ) -> tuple[str, str, str, str]:
-    bin_name = "prog.exe" if sys.platform == "win32" else "prog"
-    binario = os.path.join(tmpdir, bin_name)
-    cmd = build_cpp_compile_command(src, binario, problema=problema)
-    comp = subprocess.run(cmd, capture_output=True, text=True)
-    if comp.returncode != 0:
-        return "nao", "-", "-", _format_cpp_compile_error(comp.stderr)
-
-    saida_path = os.path.join(tmpdir, "output.txt")
-    try:
-        with open(saida_path, "wb") as f:
-            exe = subprocess.run(
-                [binario, n],
-                stdin=subprocess.DEVNULL,
-                stdout=f,
-                stderr=subprocess.PIPE,
-                timeout=TIMEOUT,
-            )
-    except subprocess.TimeoutExpired:
-        return "sim", "nao", "-", f"timeout ({TIMEOUT}s)"
-    if exe.returncode != 0:
-        return "sim", "nao", "-", trunca(exe.stderr.decode(errors="replace"))
-
-    ok, _ = compara(saida_path, ref_path, tool)
-    return "sim", "sim", ("sim" if ok else "nao"), ""
+    res = valida_casos(
+        "cpp", src, [ValidationCase(n=n, ref_path=ref_path, desc="canonico", canonical=True)],
+        tool, tmpdir, problema=problema,
+    )
+    return res.compilou, res.executou, res.diff_correto, res.motivo_falha
 
 
 def valida_java(
@@ -229,41 +454,11 @@ def valida_java(
     tmpdir: str,
     problema: str | None = None,
 ) -> tuple[str, str, str, str]:
-    _ = problema
-    with open(src, encoding="utf-8", errors="replace") as f:
-        codigo = f.read()
-
-    classe, _is_public = extract_java_main_class(codigo)
-    if not classe:
-        return "nao", "-", "-", "nenhuma classe Java encontrada"
-
-    java_path = os.path.join(tmpdir, f"{classe}.java")
-    shutil.copy(src, java_path)
-    comp = subprocess.run(
-        ["javac", *JAVA_COMPILE_FLAGS, java_path],
-        capture_output=True,
-        text=True,
+    res = valida_casos(
+        "java", src, [ValidationCase(n=n, ref_path=ref_path, desc="canonico", canonical=True)],
+        tool, tmpdir, problema=problema,
     )
-    if comp.returncode != 0:
-        return "nao", "-", "-", f"erro de compilacao: {trunca(comp.stderr)}"
-
-    saida_path = os.path.join(tmpdir, "output.txt")
-    try:
-        with open(saida_path, "wb") as f:
-            exe = subprocess.run(
-                ["java", "-cp", tmpdir, classe, n],
-                stdin=subprocess.DEVNULL,
-                stdout=f,
-                stderr=subprocess.PIPE,
-                timeout=TIMEOUT,
-            )
-    except subprocess.TimeoutExpired:
-        return "sim", "nao", "-", f"timeout ({TIMEOUT}s)"
-    if exe.returncode != 0:
-        return "sim", "nao", "-", trunca(exe.stderr.decode(errors="replace"))
-
-    ok, _ = compara(saida_path, ref_path, tool)
-    return "sim", "sim", ("sim" if ok else "nao"), ""
+    return res.compilou, res.executou, res.diff_correto, res.motivo_falha
 
 
 def valida_python(
@@ -274,32 +469,11 @@ def valida_python(
     tmpdir: str,
     problema: str | None = None,
 ) -> tuple[str, str, str, str]:
-    _ = problema
-    import py_compile
-
-    try:
-        py_compile.compile(src, doraise=True)
-        compilou = "sim(sintaxe)"
-    except py_compile.PyCompileError as e:
-        return "nao", "-", "-", trunca(str(e))
-
-    saida_path = os.path.join(tmpdir, "output.txt")
-    try:
-        with open(saida_path, "wb") as f:
-            exe = subprocess.run(
-                [sys.executable, *PYTHON_RUN_FLAGS, src, n],
-                stdin=subprocess.DEVNULL,
-                stdout=f,
-                stderr=subprocess.PIPE,
-                timeout=TIMEOUT,
-            )
-    except subprocess.TimeoutExpired:
-        return compilou, "nao", "-", f"timeout ({TIMEOUT}s)"
-    if exe.returncode != 0:
-        return compilou, "nao", "-", trunca(exe.stderr.decode(errors="replace"))
-
-    ok, _ = compara(saida_path, ref_path, tool)
-    return compilou, "sim", ("sim" if ok else "nao"), ""
+    res = valida_casos(
+        "py", src, [ValidationCase(n=n, ref_path=ref_path, desc="canonico", canonical=True)],
+        tool, tmpdir, problema=problema,
+    )
+    return res.compilou, res.executou, res.diff_correto, res.motivo_falha
 
 
 VALIDADORES = {"cpp": valida_cpp, "java": valida_java, "py": valida_python}
@@ -321,6 +495,15 @@ def check_gmp_available() -> bool:
         return res.returncode == 0
 
 
+def check_edge_references_available() -> bool:
+    """Verifica se todos os arquivos de referência (canônicos e casos de borda) existem."""
+    for problema in VALIDACAO:
+        for caso in obter_casos(problema, suite="all"):
+            if not os.path.isfile(caso.ref_path):
+                return False
+    return True
+
+
 def check_env() -> dict[str, bool]:
     status = {
         "g++": shutil.which("g++") is not None,
@@ -330,6 +513,7 @@ def check_env() -> dict[str, bool]:
         "python": True,
         "diff": shutil.which("diff") is not None,
         "cmp": shutil.which("cmp") is not None,
+        "referencias CLBG + edge-cases": check_edge_references_available(),
     }
     print("=== Verificação de ambiente CLBG ===")
     for name, ok in status.items():
@@ -342,16 +526,21 @@ def check_env() -> dict[str, bool]:
             "  Linux (Debian/Ubuntu): sudo apt-get install libgmp-dev\n"
             "  Windows (MSYS2 UCRT64): pacman -S mingw-w64-ucrt-x86_64-gmp"
         )
+    if not status["referencias CLBG + edge-cases"]:
+        print(
+            "\n[AVISO] Arquivos de casos de borda ausentes. Gere-os com:\n"
+            "  python3 scripts/gerar_referencias_clbg.py"
+        )
     return status
 
 
-def processa(problema: str) -> None:
+def processa(problema: str, suite: str = "all") -> None:
     if problema not in VALIDACAO:
         print(f"!! sem parametros de validacao para '{problema}', pulando")
         return
 
     cfg = VALIDACAO[problema]
-    ref_path = os.path.join(REF_DIR, cfg["ref"])
+    casos = obter_casos(problema, suite=suite)
     codigo_dir = os.path.join(BASE_DIR, "codigo-final", problema)
     if not os.path.isdir(codigo_dir):
         print(f"!! {codigo_dir} nao existe, pulando")
@@ -374,11 +563,9 @@ def processa(problema: str) -> None:
                 temperatura = temp_dir.replace("temp_", "")
                 linguagem = EXT_TO_LANG[ext]
 
-                print(f">> {problema}/{modelo_codigo}/{estrategia}/{temperatura}/{linguagem}")
+                print(f">> {problema}/{modelo_codigo}/{estrategia}/{temperatura}/{linguagem} ({suite})")
                 with tempfile.TemporaryDirectory() as tmpdir:
-                    compilou, executou, diff_correto, motivo = VALIDADORES[ext](
-                        caminho, cfg["N"], ref_path, cfg["tool"], tmpdir, problema=problema
-                    )
+                    res = valida_casos(ext, caminho, casos, cfg["tool"], tmpdir, problema=problema)
 
                 linhas.append({
                     "algoritmo": problema,
@@ -387,10 +574,12 @@ def processa(problema: str) -> None:
                     "estrategia": estrategia,
                     "temperatura": temperatura,
                     "linguagem": linguagem,
-                    "compilou": compilou,
-                    "executou": executou,
-                    "diff_correto": diff_correto,
-                    "motivo_falha": motivo,
+                    "compilou": res.compilou,
+                    "executou": res.executou,
+                    "diff_correto": res.diff_correto,
+                    "motivo_falha": res.motivo_falha,
+                    "casos_aprovados": res.casos_aprovados_str,
+                    "casos_falhos": res.casos_falhos_str,
                 })
 
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -399,12 +588,13 @@ def processa(problema: str) -> None:
         writer = csv.DictWriter(f, fieldnames=[
             "algoritmo", "modelo_prompt", "modelo_codigo", "estrategia", "temperatura",
             "linguagem", "compilou", "executou", "diff_correto", "motivo_falha",
+            "casos_aprovados", "casos_falhos",
         ])
         writer.writeheader()
         writer.writerows(linhas)
 
     corretos = sum(1 for l in linhas if l["diff_correto"] == "sim")
-    print(f"{problema}: {corretos}/{len(linhas)} corretos -> {csv_path}\n")
+    print(f"{problema} (suite={suite}): {corretos}/{len(linhas)} corretos -> {csv_path}\n")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -412,7 +602,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--check-env",
         action="store_true",
-        help="Verifica compiladores, utilitários (diff/cmp) e biblioteca GMP no ambiente",
+        help="Verifica compiladores, utilitários (diff/cmp), GMP e arquivos de referência",
+    )
+    parser.add_argument(
+        "--suite",
+        choices=("all", "canonical"),
+        default="all",
+        help="Conjunto de casos: 'all' (canônico + casos de borda) ou 'canonical' (apenas N oficial)",
     )
     parser.add_argument(
         "problemas",
@@ -423,7 +619,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.check_env:
         status = check_env()
-        core_ok = all(status[k] for k in ("g++", "javac", "java", "python"))
+        core_ok = all(
+            status[k] for k in ("g++", "javac", "java", "python", "referencias CLBG + edge-cases")
+        )
         return 0 if core_ok else 1
 
     if not args.problemas:
@@ -431,7 +629,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     for p in args.problemas:
-        processa(p)
+        processa(p, suite=args.suite)
     return 0
 
 
