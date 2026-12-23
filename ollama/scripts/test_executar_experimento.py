@@ -400,6 +400,32 @@ class TestRepairLoopAndEndToEnd(unittest.TestCase):
                         ("direct", "direct-guide", "qwen2.5-coder-3b"),
                     },
                 )
+
+                # Testa --resume no mesmo out_dir: todas as 18 amostras já concluídas -> 0 novas chamadas
+                before_calls = len(received_requests)
+                # Simula uma linha corrompida no final do checkpoint (queda abrupta)
+                ckpt_path = os.path.join(out_dir, "checkpoint_rows.jsonl")
+                with open(ckpt_path, "a", encoding="utf-8") as f:
+                    f.write('{"truncated": true\n')
+                rc_resume = ee.main([
+                    "--mode", "all",
+                    "--base-dir", tmp,
+                    "--out-dir", out_dir,
+                    "--resume",
+                    "--ollama-host", f"http://127.0.0.1:{port}",
+                    "--problems", "pidigits",
+                    "--prompt-models", "ministral-3.3b,gemma3-4b",
+                    "--code-models", "codegemma-7b,qwen2.5-coder-3b",
+                    "--strategies", "cot",
+                    "--temps", "0.7",
+                    "--languages", "python",
+                    "--samples-temp07", "3",
+                    "--base-seed", "100",
+                    "--max-repairs", "2",
+                    "--suite", "all",
+                ])
+                self.assertEqual(rc_resume, 0)
+                self.assertEqual(len(received_requests), before_calls)
         finally:
             server.shutdown()
             server.server_close()

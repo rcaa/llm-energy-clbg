@@ -280,6 +280,82 @@ class TestInterleavedScheduleAndMeasurement(unittest.TestCase):
         self.assertIn("['baseline', 'cand']", stdout.getvalue())
         self.assertIn("SHA-256 perf N:  sim", stdout.getvalue())
 
+    def test_medir_aprovados_experimento_isolates_perf_failure_and_resumes(self):
+        import medir_aprovados_experimento as mae
+
+        with tempfile.TemporaryDirectory() as tmp:
+            exp_dir = os.path.join(tmp, "exp")
+            os.makedirs(exp_dir, exist_ok=True)
+            base_py = vc.get_baseline_path("spectral-norm", "python")
+            with open(base_py, encoding="utf-8") as f:
+                good_src = f.read()
+
+            good_path = os.path.join(exp_dir, "artifacts", "good.py")
+            bad_path = os.path.join(exp_dir, "artifacts", "bad.py")
+            os.makedirs(os.path.dirname(good_path), exist_ok=True)
+            with open(good_path, "w", encoding="utf-8") as f:
+                f.write(good_src)
+            with open(bad_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "import sys\n"
+                    "if int(sys.argv[1]) > 100:\n"
+                    "    print('0.000000000')\n"
+                    "    raise SystemExit(0)\n"
+                    + good_src
+                )
+
+            with open(os.path.join(exp_dir, "resultados_detalhados.csv"), "w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(
+                    f,
+                    fieldnames=[
+                        "mode", "problema", "prompt_source", "code_model",
+                        "estrategia", "temperatura", "linguagem", "sample",
+                        "attempt", "diff_correto", "code_path",
+                    ],
+                )
+                writer.writeheader()
+                writer.writerow({
+                    "mode": "direct", "problema": "spectral-norm", "prompt_source": "direct-guide",
+                    "code_model": "codegemma-7b", "estrategia": "cot", "temperatura": "0",
+                    "linguagem": "python", "sample": "0", "attempt": "0",
+                    "diff_correto": "sim", "code_path": "artifacts/good.py",
+                })
+                writer.writerow({
+                    "mode": "direct", "problema": "spectral-norm", "prompt_source": "direct-guide",
+                    "code_model": "llama3.1-8b", "estrategia": "cot", "temperatura": "0",
+                    "linguagem": "python", "sample": "0", "attempt": "0",
+                    "diff_correto": "sim", "code_path": "artifacts/bad.py",
+                })
+
+            summary = mae.run_measurements_for_experiment(
+                exp_dir=exp_dir,
+                batches=1,
+                runs_per_batch=3,
+                warmup=0,
+                cooldown=0,
+                batch_cooldown=0,
+                perf_n_overrides={"spectral-norm": "120"},
+                tracker_factory=lambda project_name, **kw: _FakeTracker(project_name),
+                telemetry_fn=lambda: {
+                    "cpu_temp_c": 50.0, "gpu_temp_c": 40.0, "gpu_power_w": 3.0,
+                    "gpu_util_pct": 1.0, "system_cpu_pct": 2.0,
+                },
+                sleep_fn=lambda _: None,
+            )
+            self.assertEqual(len(summary["groups_measured"]), 1)
+            self.assertEqual(len(summary["perf_verification_failures"]), 1)
+            self.assertIn("llama3.1-8b", summary["perf_verification_failures"][0]["candidate"])
+
+            # Segunda chamada com resume=True deve pular o grupo já concluído
+            summary2 = mae.run_measurements_for_experiment(
+                exp_dir=exp_dir,
+                batches=1,
+                runs_per_batch=3,
+                resume=True,
+                perf_n_overrides={"spectral-norm": "120"},
+            )
+            self.assertEqual(summary2["groups_skipped_resume"], ["spectral-norm/python"])
+
 
 class TestEnergyDecompositionAndInferenceTracking(unittest.TestCase):
     def test_resumo_medicoes_decomposes_cpu_gpu_ram_on_real_csv(self):

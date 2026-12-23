@@ -56,6 +56,7 @@ jobs:
             ollama/scripts/executar_experimento.py \
             ollama/scripts/extrair_codigo.py \
             ollama/scripts/gerar_referencias_clbg.py \
+            ollama/scripts/medir_aprovados_experimento.py \
             ollama/scripts/medir_energia_intercalado.py \
             ollama/scripts/metricas-codigo/resumo_medicoes.py \
             ollama/scripts/test_energia_estatistica.py \
