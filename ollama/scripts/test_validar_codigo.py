@@ -239,8 +239,8 @@ class TestMultiCaseEdgeValidation(unittest.TestCase):
                 content = f.read()
             self.assertIn("FROM qwen2.5-coder:3b", content)
             self.assertIn(f"PARAMETER temperature {expected_temp}", content)
-            self.assertIn("PARAMETER num_predict 8192", content)
-            self.assertIn("PARAMETER num_ctx 16384", content)
+            self.assertIn("PARAMETER num_predict 4096", content)
+            self.assertIn("PARAMETER num_ctx 8192", content)
 
     def test_pidigits_edge_case_catches_real_codegemma_padding_bug(self):
         slm_src = os.path.join(
@@ -582,6 +582,21 @@ class TestMultiCaseEdgeValidation(unittest.TestCase):
         self.assertEqual(len(results), 18)
         failures = [r for r in results if r["diff_correto"] != "sim"]
         self.assertEqual(failures, [], f"Baselines reprovados: {failures}")
+
+    def test_timeout_fail_fast_stops_on_first_case(self):
+        casos = vc.obter_casos("spectral-norm", suite="all")
+        with tempfile.TemporaryDirectory() as tmp:
+            hang_src = os.path.join(tmp, "hang.py")
+            with open(hang_src, "w", encoding="utf-8") as f:
+                f.write("import time\ntime.sleep(30)\n")
+            with patch.object(vc, "TIMEOUT", 0.4):
+                res = vc.valida_casos("py", hang_src, casos, "diff", tmp, problema="spectral-norm")
+        self.assertEqual(res.executou, "nao")
+        self.assertEqual(res.diff_correto, "-")
+        self.assertEqual(res.casos_aprovados, 0)
+        # Fail-fast: interrompe no 1o timeout (nao executa os 2 casos restantes)
+        self.assertEqual(len(res.casos_falhos), 1)
+        self.assertIn("timeout", res.motivo_falha)
 
 
 if __name__ == "__main__":
