@@ -109,7 +109,7 @@ PAREADO = {
     "codegemma-7b": "ministral-3.3b",
 }
 
-TIMEOUT = 60  # segundos por execução
+TIMEOUT = 15  # segundos por caso de validação (N pequeno; fail-fast no 1o timeout)
 
 _GMP_INCLUDE_RE = re.compile(r"^\s*#\s*include\s*[<\"](?:gmp|gmpxx)\.h[>\"]", re.MULTILINE)
 _OPENMP_RE = re.compile(r"^\s*#\s*(?:include\s*[<\"']omp\.h[>\"']|pragma\s+omp\b)", re.MULTILINE)
@@ -367,7 +367,8 @@ def _executa_casos(
             msg = f"N={caso.n}: timeout ({TIMEOUT}s)"
             falhos.append(msg)
             erros_execucao.append(msg)
-            continue
+            # Fail-fast: evita acumular multiplos timeouts em implementacao com loop infinito
+            break
 
         if exe.returncode != 0:
             err = trunca(exe.stderr.decode(errors="replace")) or f"exit {exe.returncode}"
@@ -386,7 +387,9 @@ def _executa_casos(
     if aprovados == total:
         diff_correto = "sim"
         motivo = ""
-    elif erros_execucao and aprovados == 0 and len(erros_execucao) == total:
+    elif erros_execucao and aprovados == 0 and (
+        len(erros_execucao) == total or any("timeout" in e for e in erros_execucao)
+    ):
         diff_correto = "-"
         motivo = erros_execucao[0]
     else:

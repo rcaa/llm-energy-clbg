@@ -48,6 +48,8 @@ if SCRIPT_DIR not in sys.path:
 
 import validar_codigo as vc
 
+PERF_EXEC_TIMEOUT = 300  # segundos por execução no N de desempenho CLBG
+
 DEFAULT_PERF_N = {
     "binary-trees": "21",
     "fannkuch-redux": "12",
@@ -594,7 +596,7 @@ def run_interleaved_measurement(
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.PIPE,
-                    timeout=vc.TIMEOUT * 5,
+                    timeout=PERF_EXEC_TIMEOUT,
                 )
                 if proc.returncode != 0:
                     raise RuntimeError(
@@ -631,7 +633,7 @@ def run_interleaved_measurement(
                     stdin=subprocess.DEVNULL,
                     stdout=f_out,
                     stderr=subprocess.PIPE,
-                    timeout=vc.TIMEOUT * 5,
+                    timeout=PERF_EXEC_TIMEOUT,
                 )
             emissions_kg = tracker.stop()
             wall_s = time.perf_counter() - t0
