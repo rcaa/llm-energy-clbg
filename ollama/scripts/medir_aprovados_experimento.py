@@ -31,6 +31,8 @@ import os
 import re
 import sys
 import tempfile
+import time
+import urllib.request
 from collections import defaultdict
 from typing import Any
 
@@ -41,6 +43,61 @@ if SCRIPT_DIR not in sys.path:
 import analise_estatistica as ae
 import medir_energia_intercalado as mei
 import validar_codigo as vc
+
+# Valores de N calibrados para Python puro (CPython single-thread) nos problemas
+# em que o N oficial CLBG (dimensionado para C++/Java compilados) excede minutos
+# ou o timeout de 300s por rodada. Usado de forma idêntica para baseline e SLM
+# dentro do mesmo grupo, e registrado explicitamente no resumo JSON.
+# pidigits permanece no N=10000 oficial pois usa inteiros nativos em C (~2s/rodada).
+PYTHON_CALIBRATED_PERF_N: dict[str, str] = {
+    "binary-trees": "18",
+    "fannkuch-redux": "10",
+    "fasta": "5000000",
+    "mandelbrot": "4000",
+    "spectral-norm": "1500",
+}
+
+
+def resolve_perf_n(
+    problema: str,
+    linguagem: str,
+    calibrate_python_n: bool = True,
+    perf_n_overrides: dict[str, str] | None = None,
+) -> tuple[str, str]:
+    """Retorna (perf_n, origem) para o par (problema, linguagem)."""
+    if perf_n_overrides and problema in perf_n_overrides:
+        return str(perf_n_overrides[problema]), "override"
+    if (
+        calibrate_python_n
+        and linguagem.strip().lower() in ("python", "py")
+        and problema in PYTHON_CALIBRATED_PERF_N
+    ):
+        return PYTHON_CALIBRATED_PERF_N[problema], "python_calibrated"
+    return mei.DEFAULT_PERF_N[problema], "official_clbg"
+
+
+def _unload_ollama_models(ollama_host: str = "http://localhost:11434") -> list[str]:
+    """Descarrega modelos residentes na VRAM do Ollama (keep_alive=0) antes das medições de energia."""
+    unloaded: list[str] = []
+    base = ollama_host.rstrip("/")
+    try:
+        with urllib.request.urlopen(f"{base}/api/ps", timeout=3) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        models = [m.get("name") for m in data.get("models", []) if m.get("name")]
+        for name in models:
+            body = json.dumps({"model": name, "keep_alive": 0}).encode("utf-8")
+            req = urllib.request.Request(
+                f"{base}/api/generate",
+                data=body,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=5):
+                pass
+            unloaded.append(name)
+    except Exception:
+        pass
+    return unloaded
 
 
 def _sanitize_name(raw: str) -> str:
@@ -116,6 +173,12 @@ def select_approved_candidates(exp_dir: str) -> dict[tuple[str, str], list[mei.C
     return dict(sorted(grouped.items()))
 
 
+def _save_summary(dest_root: str, summary: dict[str, Any]) -> None:
+    with open(os.path.join(dest_root, "resumo_medicoes_aprovados.json"), "w", encoding="utf-8") as f:
+        json.dump(summary, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
 def run_measurements_for_experiment(
     exp_dir: str,
     out_root: str | None = None,
@@ -129,6 +192,8 @@ def run_measurements_for_experiment(
     country: str = "BRA",
     verify_timeout: float = 300.0,
     resume: bool = True,
+    calibrate_python_n: bool = True,
+    unload_ollama: bool = True,
     perf_n_overrides: dict[str, str] | None = None,
     tracker_factory=None,
     telemetry_fn=None,
@@ -140,21 +205,34 @@ def run_measurements_for_experiment(
     os.makedirs(dest_root, exist_ok=True)
 
     selection_snapshot = {
-        f"{prob}/{lang}": [{"name": c.name, "src_path": c.src_path} for c in cands]
+        f"{prob}/{lang}": {
+            "perf_n": resolve_perf_n(prob, lang, calibrate_python_n, perf_n_overrides)[0],
+            "perf_n_source": resolve_perf_n(prob, lang, calibrate_python_n, perf_n_overrides)[1],
+            "candidates": [{"name": c.name, "src_path": c.src_path} for c in cands],
+        }
         for (prob, lang), cands in grouped.items()
     }
     with open(os.path.join(dest_root, "candidatos_selecionados.json"), "w", encoding="utf-8") as f:
         json.dump(selection_snapshot, f, indent=2, ensure_ascii=False)
         f.write("\n")
 
+    if unload_ollama and tracker_factory is None:
+        unloaded = _unload_ollama_models(os.environ.get("OLLAMA_HOST", "http://localhost:11434"))
+        if unloaded:
+            print(f"[ISOLAMENTO] Modelos Ollama descarregados da VRAM: {unloaded}; aguardando 5s...", flush=True)
+            (sleep_fn or time.sleep)(5.0)
+
     summary: dict[str, Any] = {
         "exp_dir": os.path.abspath(exp_dir),
         "out_root": os.path.abspath(dest_root),
+        "calibrate_python_n": calibrate_python_n,
         "groups_total": len(grouped),
         "groups_measured": [],
         "groups_skipped_resume": [],
         "perf_verification_failures": [],
+        "group_errors": [],
     }
+    _save_summary(dest_root, summary)
 
     for (prob, lang), cands in grouped.items():
         group_dir = os.path.join(dest_root, f"{prob}_{lang}")
@@ -162,10 +240,13 @@ def run_measurements_for_experiment(
         if resume and os.path.isfile(interleaved_csv):
             print(f"[RESUME] Pulando {prob}/{lang} (já medido em {interleaved_csv})", flush=True)
             summary["groups_skipped_resume"].append(f"{prob}/{lang}")
+            _save_summary(dest_root, summary)
             continue
 
         os.makedirs(group_dir, exist_ok=True)
-        perf_n = (perf_n_overrides or {}).get(prob) or mei.DEFAULT_PERF_N[prob]
+        perf_n, perf_n_source = resolve_perf_n(
+            prob, lang, calibrate_python_n=calibrate_python_n, perf_n_overrides=perf_n_overrides
+        )
         base_path = vc.get_baseline_path(prob, lang)
         base_impl = mei.CandidateImpl(
             name="baseline",
@@ -173,15 +254,33 @@ def run_measurements_for_experiment(
             ext=vc.LANG_TO_EXT[lang],
         )
 
-        # Verifica individualmente cada candidato contra o baseline no N de desempenho
-        # para isolar eventuais falhas/timeouts sem abortar os demais candidatos válidos.
+        # Verifica individualmente baseline e cada candidato no N de desempenho.
+        # Qualquer erro ou timeout no baseline ou em um candidato é isolado e
+        # registrado sem abortar a medição dos demais grupos.
         valid_cands: list[mei.CandidateImpl] = []
         with tempfile.TemporaryDirectory(prefix=f"precheck_{prob}_") as tmp_build:
-            base_cmd = mei.prepare_run_command(base_impl, prob, os.path.join(tmp_build, "base"))
             binary = vc.VALIDACAO[prob]["tool"] == "cmp"
-            ref_info = mei.compute_command_output_sha256(
-                base_cmd, perf_n, binary=binary, timeout=verify_timeout
-            )
+            try:
+                base_cmd = mei.prepare_run_command(base_impl, prob, os.path.join(tmp_build, "base"))
+                ref_info = mei.compute_command_output_sha256(
+                    base_cmd, perf_n, binary=binary, timeout=verify_timeout
+                )
+            except Exception as exc:
+                msg = f"{type(exc).__name__}: {exc}"
+                print(
+                    f"[ERRO BASELINE] {prob}/{lang} (N={perf_n}, {perf_n_source}): {msg} — pulando grupo.",
+                    flush=True,
+                )
+                summary["group_errors"].append({
+                    "group": f"{prob}/{lang}",
+                    "perf_n": perf_n,
+                    "perf_n_source": perf_n_source,
+                    "stage": "baseline_perf_verification",
+                    "reason": msg,
+                })
+                _save_summary(dest_root, summary)
+                continue
+
             for cand in cands:
                 try:
                     c_cmd = mei.prepare_run_command(cand, prob, os.path.join(tmp_build, cand.name))
@@ -193,6 +292,7 @@ def run_measurements_for_experiment(
                     else:
                         summary["perf_verification_failures"].append({
                             "group": f"{prob}/{lang}",
+                            "perf_n": perf_n,
                             "candidate": cand.name,
                             "reason": (
                                 f"SHA-256 mismatch em N={perf_n}: "
@@ -202,16 +302,21 @@ def run_measurements_for_experiment(
                 except Exception as exc:
                     summary["perf_verification_failures"].append({
                         "group": f"{prob}/{lang}",
+                        "perf_n": perf_n,
                         "candidate": cand.name,
                         "reason": f"{type(exc).__name__}: {exc}",
                     })
 
         if not valid_cands:
-            print(f"[AVISO] {prob}/{lang}: nenhum candidato passou no SHA-256 em N={perf_n}.", flush=True)
+            print(
+                f"[AVISO] {prob}/{lang}: nenhum candidato passou no SHA-256 em N={perf_n} ({perf_n_source}).",
+                flush=True,
+            )
+            _save_summary(dest_root, summary)
             continue
 
         print(
-            f"[MEDIR] {prob}/{lang} (N={perf_n}): baseline + {len(valid_cands)} candidato(s) "
+            f"[MEDIR] {prob}/{lang} (N={perf_n}, {perf_n_source}): baseline + {len(valid_cands)} candidato(s) "
             f"({batches} lotes x {runs_per_batch} rodadas)",
             flush=True,
         )
@@ -223,44 +328,57 @@ def run_measurements_for_experiment(
         if sleep_fn is not None:
             kwargs["sleep_fn"] = sleep_fn
 
-        mei.run_interleaved_measurement(
-            problema=prob,
-            impls=[base_impl, *valid_cands],
-            perf_n=perf_n,
-            out_dir=group_dir,
-            batches=batches,
-            runs_per_batch=runs_per_batch,
-            order=order,
-            seed=seed,
-            warmup=warmup,
-            cooldown=cooldown,
-            batch_cooldown=batch_cooldown,
-            country_iso_code=country,
-            prevalidate_suite="all",
-            verify_perf_output=True,
-            reference_impl="baseline",
-            verify_timeout=verify_timeout,
-            **kwargs,
+        try:
+            mei.run_interleaved_measurement(
+                problema=prob,
+                impls=[base_impl, *valid_cands],
+                perf_n=perf_n,
+                out_dir=group_dir,
+                batches=batches,
+                runs_per_batch=runs_per_batch,
+                order=order,
+                seed=seed,
+                warmup=warmup,
+                cooldown=cooldown,
+                batch_cooldown=batch_cooldown,
+                country_iso_code=country,
+                prevalidate_suite="all",
+                verify_perf_output=True,
+                reference_impl="baseline",
+                verify_timeout=verify_timeout,
+                **kwargs,
+            )
+
+            # Gera análise estatística e tabela LaTeX para cada candidato vs baseline
+            for cand in valid_cands:
+                ae.main([
+                    "--interleaved-csv", interleaved_csv,
+                    "--baseline-name", "baseline",
+                    "--candidate-name", cand.name,
+                    "--baseline-label", f"CLBG {prob} ({lang}, N={perf_n})",
+                    "--candidate-label", cand.name,
+                    "--csv-out", os.path.join(group_dir, f"estatistica_{cand.name}.csv"),
+                    "--latex-out", os.path.join(group_dir, f"tabela_latex_{cand.name}.tex"),
+                ])
+        except Exception as exc:
+            msg = f"{type(exc).__name__}: {exc}"
+            print(f"[ERRO MEDICAO] {prob}/{lang} (N={perf_n}): {msg} — continuando próximos grupos.", flush=True)
+            summary["group_errors"].append({
+                "group": f"{prob}/{lang}",
+                "perf_n": perf_n,
+                "perf_n_source": perf_n_source,
+                "stage": "interleaved_measurement",
+                "reason": msg,
+            })
+            _save_summary(dest_root, summary)
+            continue
+
+        summary["groups_measured"].append(
+            f"{prob}/{lang} (N={perf_n}, {perf_n_source}, {len(valid_cands)} candidato(s))"
         )
+        _save_summary(dest_root, summary)
 
-        # Gera análise estatística e tabela LaTeX para cada candidato vs baseline
-        for cand in valid_cands:
-            ae.main([
-                "--interleaved-csv", interleaved_csv,
-                "--baseline-name", "baseline",
-                "--candidate-name", cand.name,
-                "--baseline-label", f"CLBG {prob} ({lang})",
-                "--candidate-label", cand.name,
-                "--csv-out", os.path.join(group_dir, f"estatistica_{cand.name}.csv"),
-                "--latex-out", os.path.join(group_dir, f"tabela_latex_{cand.name}.tex"),
-            ])
-
-        summary["groups_measured"].append(f"{prob}/{lang} ({len(valid_cands)} candidato(s))")
-
-    with open(os.path.join(dest_root, "resumo_medicoes_aprovados.json"), "w", encoding="utf-8") as f:
-        json.dump(summary, f, indent=2, ensure_ascii=False)
-        f.write("\n")
-
+    _save_summary(dest_root, summary)
     return summary
 
 
@@ -277,6 +395,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--batch-cooldown", type=float, default=10.0)
     parser.add_argument("--country", default="BRA")
     parser.add_argument("--verify-timeout", type=float, default=300.0)
+    parser.add_argument(
+        "--calibrate-python-n",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help=(
+            "Usa valores de N calibrados para Python puro nos problemas pesados "
+            "(binary-trees=18, fannkuch-redux=10, spectral-norm=1500, mandelbrot=4000, fasta=5M), "
+            "mantendo N oficial CLBG em C++/Java/pidigits (padrão: ativado)"
+        ),
+    )
     parser.add_argument("--resume", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--dry-run", action="store_true")
     return parser
@@ -292,8 +420,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  Experimento: {args.exp_dir}")
         print(f"  Grupos (problema/linguagem): {len(grouped)}")
         for (prob, lang), cands in grouped.items():
-            perf_n = mei.DEFAULT_PERF_N[prob]
-            print(f"  - {prob}/{lang} (N={perf_n}): baseline + {len(cands)} candidato(s)")
+            perf_n, src = resolve_perf_n(prob, lang, calibrate_python_n=args.calibrate_python_n)
+            print(f"  - {prob}/{lang} (N={perf_n}, {src}): baseline + {len(cands)} candidato(s)")
         return 0
 
     if not grouped:
@@ -313,11 +441,13 @@ def main(argv: list[str] | None = None) -> int:
         country=args.country,
         verify_timeout=args.verify_timeout,
         resume=args.resume,
+        calibrate_python_n=args.calibrate_python_n,
     )
     print(
         f"\nMedições finalizadas: {len(summary['groups_measured'])} grupo(s) medido(s), "
         f"{len(summary['groups_skipped_resume'])} pulado(s), "
-        f"{len(summary['perf_verification_failures'])} falha(s) em SHA-256 perf N."
+        f"{len(summary['perf_verification_failures'])} falha(s) em SHA-256 perf N, "
+        f"{len(summary['group_errors'])} erro(s) de grupo."
     )
     return 0
 

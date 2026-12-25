@@ -356,6 +356,27 @@ class TestInterleavedScheduleAndMeasurement(unittest.TestCase):
             )
             self.assertEqual(summary2["groups_skipped_resume"], ["spectral-norm/python"])
 
+            # Verifica resolução de N calibrado para Python vs N oficial CLBG
+            self.assertEqual(mae.resolve_perf_n("fannkuch-redux", "python", True), ("10", "python_calibrated"))
+            self.assertEqual(mae.resolve_perf_n("fannkuch-redux", "cpp", True), ("12", "official_clbg"))
+            self.assertEqual(mae.resolve_perf_n("pidigits", "python", True), ("10000", "official_clbg"))
+            self.assertEqual(mae.resolve_perf_n("spectral-norm", "python", False), ("5500", "official_clbg"))
+
+            # Verifica blindagem: erro no baseline de 1 grupo é registrado sem abortar os demais
+            with patch.object(mae.mei, "compute_command_output_sha256", side_effect=RuntimeError("timeout simulado")):
+                summary_err = mae.run_measurements_for_experiment(
+                    exp_dir=exp_dir,
+                    out_root=os.path.join(tmp, "med_err"),
+                    batches=1,
+                    runs_per_batch=1,
+                    resume=False,
+                    perf_n_overrides={"spectral-norm": "120"},
+                    tracker_factory=lambda project_name, **kw: _FakeTracker(project_name),
+                    sleep_fn=lambda _: None,
+                )
+            self.assertEqual(len(summary_err["group_errors"]), 1)
+            self.assertEqual(summary_err["group_errors"][0]["stage"], "baseline_perf_verification")
+
 
 class TestEnergyDecompositionAndInferenceTracking(unittest.TestCase):
     def test_resumo_medicoes_decomposes_cpu_gpu_ram_on_real_csv(self):
