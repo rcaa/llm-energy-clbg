@@ -55,6 +55,7 @@ jobs:
             ollama/scripts/analise_estatistica.py \
             ollama/scripts/executar_experimento.py \
             ollama/scripts/extrair_codigo.py \
+            ollama/scripts/gerar_graficos_artigo.py \
             ollama/scripts/gerar_referencias_clbg.py \
             ollama/scripts/medir_aprovados_experimento.py \
             ollama/scripts/medir_energia_intercalado.py \
@@ -63,6 +64,7 @@ jobs:
             ollama/scripts/test_executar_experimento.py \
             ollama/scripts/test_extrair_codigo.py \
             ollama/scripts/test_gera_codigo_e2e.py \
+            ollama/scripts/test_gerar_graficos_artigo.py \
             ollama/scripts/test_validar_codigo.py \
             ollama/scripts/validar_codigo.py \
             ollama/atualiza_aprovados.py
