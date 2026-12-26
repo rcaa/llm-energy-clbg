@@ -1,0 +1,125 @@
+{
+  "ollama_version": "0.40.25",
+  "ollama_env": {
+    "OLLAMA_FLASH_ATTENTION": "1"
+  },
+  "captured_at": "2026-12-26",
+  "models": {
+    "code_generation": {
+      "qwen2.5-coder:7b": {
+        "role": "code_generation",
+        "config_digest": "sha256:d9bb33f2786931fea42f50936a2424818aa2f14500638af2f01861eb2c8fb446",
+        "model_layer_digest": "sha256:60e05f2100071479f596b964f89f510f057ce397ea22f2833a0cfe029bfc2463",
+        "model_size_bytes": 4683074048,
+        "model_format": "gguf",
+        "model_family": "qwen2",
+        "parameter_size": "7.6B",
+        "quantization": "Q4_K_M",
+        "modelfiles": [
+          "ollama/modelfiles/gera-codigo-final/qwen2.5-coder-7b/Modelfile-temp0",
+          "ollama/modelfiles/gera-codigo-final/qwen2.5-coder-7b/Modelfile-temp07"
+        ]
+      },
+      "qwen2.5-coder:3b": {
+        "role": "code_generation",
+        "config_digest": "sha256:bb967eff3bda079d4ee62c09c5ef0b2e71a6a75934a4c92a13c755fcfd655703",
+        "model_layer_digest": "sha256:4a188102020e9c9530b687fd6400f775c45e90a0d7baafe65bd0a36963fbb7ba",
+        "model_size_bytes": 1929903072,
+        "model_format": "gguf",
+        "model_family": "qwen2",
+        "parameter_size": "3.1B",
+        "quantization": "Q4_K_M",
+        "modelfiles": [
+          "ollama/modelfiles/gera-codigo-final/qwen2.5-coder-3b/Modelfile-temp0",
+          "ollama/modelfiles/gera-codigo-final/qwen2.5-coder-3b/Modelfile-temp07"
+        ]
+      },
+      "llama3.1:8b": {
+        "role": "code_generation",
+        "config_digest": "sha256:455f34728c9b5dd3376378bfb809ee166c145b0b4c1f1a6feca069055066ef9a",
+        "model_layer_digest": "sha256:667b0c1932bc6ffc593ed1d03f895bf2dc8dc6df21db3042284a6f4416b06a29",
+        "model_size_bytes": 4920738944,
+        "model_format": "gguf",
+        "model_family": "llama",
+        "parameter_size": "8.0B",
+        "quantization": "Q4_K_M",
+        "modelfiles": [
+          "ollama/modelfiles/gera-codigo-final/llama3.1-8b/Modelfile-temp0",
+          "ollama/modelfiles/gera-codigo-final/llama3.1-8b/Modelfile-temp07"
+        ]
+      },
+      "codegemma:7b": {
+        "role": "code_generation",
+        "config_digest": "sha256:043e4545e532734fb01111d93e607e657088ff08db4cd2d20470595214781c33",
+        "model_layer_digest": "sha256:392f2ba7a9bea371a2e27b547cbed87eb3964ac722b26d847b66fa90e5b8c49e",
+        "model_size_bytes": 5011843648,
+        "model_format": "gguf",
+        "model_family": "gemma",
+        "parameter_size": "9B",
+        "quantization": "Q4_0",
+        "modelfiles": [
+          "ollama/modelfiles/gera-codigo-final/codegemma-7b/Modelfile-temp0",
+          "ollama/modelfiles/gera-codigo-final/codegemma-7b/Modelfile-temp07"
+        ]
+      }
+    },
+    "prompt_generation": {
+      "ministral-3:3b": {
+        "role": "prompt_generation",
+        "config_digest": "sha256:12d848b3c47b6e7f93897fb9f8ba7d2d6d9417e6794e029f8450669cfa430793",
+        "model_layer_digest": "sha256:910e4bf4e2338f181e99796d7452404e85c1b6bbbf8cd0bb094672cf9b6f2f22",
+        "model_size_bytes": 2953825504,
+        "model_format": "gguf",
+        "model_family": "mistral3",
+        "parameter_size": "3.8B",
+        "quantization": "Q4_K_M",
+        "modelfiles": [
+          "ollama/modelfiles/gera-prompt/ministral-3.3b/Modelfile-temp0",
+          "ollama/modelfiles/gera-prompt/ministral-3.3b/Modelfile-temp07"
+        ]
+      },
+      "qwen3:1.7b": {
+        "role": "prompt_generation",
+        "config_digest": "sha256:517ccaff02fe9f99718ab2f478e611aa2813c36263eeed86c2427bc122d14ad8",
+        "model_layer_digest": "sha256:3d0b790534fe4b79525fc3692950408dca41171676ed7e21db57af5c65ef6ab6",
+        "model_size_bytes": 1359279776,
+        "model_format": "gguf",
+        "model_family": "qwen3",
+        "parameter_size": "2.0B",
+        "quantization": "Q4_K_M",
+        "modelfiles": [
+          "ollama/modelfiles/gera-prompt/qwen3-1.7b/Modelfile-temp0",
+          "ollama/modelfiles/gera-prompt/qwen3-1.7b/Modelfile-temp07"
+        ]
+      },
+      "gemma3:4b": {
+        "role": "prompt_generation",
+        "config_digest": "sha256:4bf7b0a45f1af5d9f6f8b847044d8379eef6b36f3ca8b4dcc63a8dfed7426e53",
+        "model_layer_digest": "sha256:f06e91e18fc74295d0c781bf91622508c75655e2c18ed869d52447ffe1e667e1",
+        "model_size_bytes": 2499012288,
+        "model_format": "gguf",
+        "model_family": "gemma3",
+        "parameter_size": "3.9B",
+        "quantization": "Q4_K_M",
+        "modelfiles": [
+          "ollama/modelfiles/gera-prompt/gemma3-4b/Modelfile-temp0",
+          "ollama/modelfiles/gera-prompt/gemma3-4b/Modelfile-temp07"
+        ]
+      },
+      "mistral:7b": {
+        "role": "prompt_generation",
+        "config_digest": "sha256:1064e17101bdd2460dd5c4e03e4f5cc1b38a4dee66084dc91faba294ccb64a92",
+        "model_layer_digest": "sha256:f5074b1221da0f5a2910d33b642efa5b9eb58cfdddca1c79e16d7ad28aa2b31f",
+        "model_size_bytes": 4372811712,
+        "model_format": "gguf",
+        "model_family": "llama",
+        "parameter_size": "7.2B",
+        "quantization": "Q4_K_M",
+        "modelfiles": [
+          "ollama/modelfiles/gera-prompt/mistral-7b/Modelfile-temp0",
+          "ollama/modelfiles/gera-prompt/mistral-7b/Modelfile-temp07"
+        ]
+      }
+    }
+  }
+}

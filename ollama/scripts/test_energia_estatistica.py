@@ -518,6 +518,20 @@ class TestStatisticalAnalysis(unittest.TestCase):
             self.assertAlmostEqual(float(rows["emissions"]["cliffs_delta"]), 1.0)
             self.assertLess(float(rows["emissions"]["p_value"]), 1e-4)
 
+    def test_render_latex_table_escapes_underscores(self):
+        tex = ae.render_latex_table(
+            comparisons=[],
+            baseline_label="baseline_clbg",
+            candidate_label="direct__direct-guide__qwen2.5-coder-7b__cot__t0__s0_a0",
+            caption="binary-trees_cpp: baseline vs direct__s0_a0 (100%)",
+            label="tab:binary_trees_test",
+        )
+        self.assertIn(r"\textbf{baseline\_clbg (Med/IQR)}", tex)
+        self.assertIn(r"direct\_\_direct-guide\_\_qwen2.5-coder-7b\_\_cot\_\_t0\_\_s0\_a0", tex)
+        self.assertIn(r"binary-trees\_cpp: baseline vs direct\_\_s0\_a0 (100\%)", tex)
+        # \label{} nao deve ter underscores escapados
+        self.assertIn(r"\label{tab:binary_trees_test}", tex)
+
 
 if __name__ == "__main__":
     unittest.main()
