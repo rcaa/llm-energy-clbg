@@ -1,0 +1,23 @@
+{
+  "stage1": {
+    "total_attempts": 4940,
+    "total_samples": 1660,
+    "direct_samples": 864,
+    "crossed_samples": 796,
+    "direct_passed_initial": 17,
+    "direct_passed_final": 22,
+    "direct_recovered_by_repair": 5,
+    "crossed_passed_final": 0,
+    "total_inference_energy_kwh": 4.940939,
+    "total_inference_co2_g": 543.2562
+  },
+  "stage2": {
+    "groups_measured": 9,
+    "unique_candidates_measured": 17,
+    "slm_better_count": 5,
+    "tie_count": 4,
+    "slm_worse_count": 8,
+    "best_energy_delta_pct": -44.77,
+    "worst_energy_delta_pct": 576.66
+  }
+}
