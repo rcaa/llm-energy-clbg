@@ -1,0 +1,20 @@
+{
+  "exp_dir": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223",
+  "out_root": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\medicoes_energia",
+  "calibrate_python_n": true,
+  "groups_total": 9,
+  "groups_measured": [
+    "binary-trees/cpp (N=21, official_clbg, 2 candidato(s))",
+    "binary-trees/python (N=18, python_calibrated, 3 candidato(s))",
+    "fannkuch-redux/cpp (N=12, official_clbg, 1 candidato(s))",
+    "fannkuch-redux/java (N=12, official_clbg, 1 candidato(s))",
+    "fannkuch-redux/python (N=10, python_calibrated, 1 candidato(s))",
+    "pidigits/python (N=10000, official_clbg, 1 candidato(s))",
+    "spectral-norm/cpp (N=5500, official_clbg, 1 candidato(s))",
+    "spectral-norm/java (N=5500, official_clbg, 2 candidato(s))",
+    "spectral-norm/python (N=1500, python_calibrated, 5 candidato(s))"
+  ],
+  "groups_skipped_resume": [],
+  "perf_verification_failures": [],
+  "group_errors": []
+}

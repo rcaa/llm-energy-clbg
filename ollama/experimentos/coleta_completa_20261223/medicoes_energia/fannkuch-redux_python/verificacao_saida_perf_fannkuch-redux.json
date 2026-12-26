@@ -1,0 +1,26 @@
+{
+  "problema": "fannkuch-redux",
+  "perf_n": "10",
+  "mode": "text_lf_normalized",
+  "reference": "baseline",
+  "reference_sha256": "26f4debed9b9f8db7609e17f35756a3f72c1d85d40977a4377a1ef34ffc4d4c8",
+  "reference_bytes": 27,
+  "all_match": true,
+  "mismatches": [],
+  "candidates": {
+    "baseline": {
+      "sha256": "26f4debed9b9f8db7609e17f35756a3f72c1d85d40977a4377a1ef34ffc4d4c8",
+      "bytes": 27,
+      "elapsed_s": 3.7103,
+      "returncode": 0,
+      "matches_reference": true
+    },
+    "direct__direct-guide__qwen2.5-coder-7b__fewshot__t0.7__s0_a0": {
+      "sha256": "26f4debed9b9f8db7609e17f35756a3f72c1d85d40977a4377a1ef34ffc4d4c8",
+      "bytes": 27,
+      "elapsed_s": 4.8706,
+      "returncode": 0,
+      "matches_reference": true
+    }
+  }
+}

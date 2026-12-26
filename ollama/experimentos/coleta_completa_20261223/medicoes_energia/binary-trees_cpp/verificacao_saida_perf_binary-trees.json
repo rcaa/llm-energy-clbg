@@ -1,0 +1,33 @@
+{
+  "problema": "binary-trees",
+  "perf_n": "21",
+  "mode": "text_lf_normalized",
+  "reference": "baseline",
+  "reference_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1",
+  "reference_bytes": 455,
+  "all_match": true,
+  "mismatches": [],
+  "candidates": {
+    "baseline": {
+      "sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1",
+      "bytes": 455,
+      "elapsed_s": 17.9807,
+      "returncode": 0,
+      "matches_reference": true
+    },
+    "direct__direct-guide__qwen2.5-coder-7b__cot__t0__s0_a0": {
+      "sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1",
+      "bytes": 455,
+      "elapsed_s": 17.8586,
+      "returncode": 0,
+      "matches_reference": true
+    },
+    "direct__direct-guide__qwen2.5-coder-7b__fewshot__t0__s0_a0": {
+      "sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1",
+      "bytes": 455,
+      "elapsed_s": 17.5481,
+      "returncode": 0,
+      "matches_reference": true
+    }
+  }
+}

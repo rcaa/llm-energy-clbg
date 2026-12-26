@@ -1,0 +1,40 @@
+{
+  "problema": "binary-trees",
+  "perf_n": "18",
+  "mode": "text_lf_normalized",
+  "reference": "baseline",
+  "reference_sha256": "a30935fe7dfa41e5b51d1774c123b9a242a0dea7c96291c41f8539d5c3d03b75",
+  "reference_bytes": 400,
+  "all_match": true,
+  "mismatches": [],
+  "candidates": {
+    "baseline": {
+      "sha256": "a30935fe7dfa41e5b51d1774c123b9a242a0dea7c96291c41f8539d5c3d03b75",
+      "bytes": 400,
+      "elapsed_s": 4.792,
+      "returncode": 0,
+      "matches_reference": true
+    },
+    "direct__direct-guide__qwen2.5-coder-7b__fewshot__t0__s0_a0": {
+      "sha256": "a30935fe7dfa41e5b51d1774c123b9a242a0dea7c96291c41f8539d5c3d03b75",
+      "bytes": 400,
+      "elapsed_s": 34.529,
+      "returncode": 0,
+      "matches_reference": true
+    },
+    "direct__direct-guide__qwen2.5-coder-7b__cot__t0.7__s0_a0": {
+      "sha256": "a30935fe7dfa41e5b51d1774c123b9a242a0dea7c96291c41f8539d5c3d03b75",
+      "bytes": 400,
+      "elapsed_s": 28.0168,
+      "returncode": 0,
+      "matches_reference": true
+    },
+    "direct__direct-guide__qwen2.5-coder-7b__fewshot__t0.7__s3_a0": {
+      "sha256": "a30935fe7dfa41e5b51d1774c123b9a242a0dea7c96291c41f8539d5c3d03b75",
+      "bytes": 400,
+      "elapsed_s": 26.2698,
+      "returncode": 0,
+      "matches_reference": true
+    }
+  }
+}

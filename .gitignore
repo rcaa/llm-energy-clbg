@@ -27,3 +27,8 @@ algoritmos_benchmark/knucleotide-input25000000.txt
 Thumbs.db
 README.md       
 CLAUDE.md
+
+# Artefatos brutos soltos de execuções (arquivados em artifacts_all_attempts.tar.gz)
+ollama/experimentos/*/crossed/
+ollama/experimentos/*/direct/
+ollama/experimentos/*/checkpoint_rows.jsonl

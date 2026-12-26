@@ -1,0 +1,54 @@
+{
+  "problema": "spectral-norm",
+  "perf_n": "1500",
+  "candidates": [
+    {
+      "name": "baseline",
+      "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\baselines-clbg\\spectral-norm\\spectral-norm.py",
+      "ext": "py"
+    },
+    {
+      "name": "direct__direct-guide__llama3.1-8b__cot__t0.7__s1_a2",
+      "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\spectral-norm\\direct-guide\\llama3.1-8b\\cot\\temp_0.7\\python\\sample_1\\attempt_2\\spectral-norm.py",
+      "ext": "py"
+    },
+    {
+      "name": "direct__direct-guide__llama3.1-8b__fewshot__t0.7__s1_a2",
+      "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\spectral-norm\\direct-guide\\llama3.1-8b\\fewshot\\temp_0.7\\python\\sample_1\\attempt_2\\spectral-norm.py",
+      "ext": "py"
+    },
+    {
+      "name": "direct__direct-guide__qwen2.5-coder-3b__cot__t0.7__s2_a0",
+      "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\spectral-norm\\direct-guide\\qwen2.5-coder-3b\\cot\\temp_0.7\\python\\sample_2\\attempt_0\\spectral-norm.py",
+      "ext": "py"
+    },
+    {
+      "name": "direct__direct-guide__qwen2.5-coder-7b__cot__t0.7__s1_a0",
+      "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\spectral-norm\\direct-guide\\qwen2.5-coder-7b\\cot\\temp_0.7\\python\\sample_1\\attempt_0\\spectral-norm.py",
+      "ext": "py"
+    },
+    {
+      "name": "direct__direct-guide__qwen2.5-coder-7b__fewshot__t0.7__s1_a0",
+      "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\spectral-norm\\direct-guide\\qwen2.5-coder-7b\\fewshot\\temp_0.7\\python\\sample_1\\attempt_0\\spectral-norm.py",
+      "ext": "py"
+    }
+  ],
+  "batches": 3,
+  "runs_per_batch": 10,
+  "order": "alternate",
+  "seed": 42,
+  "warmup": 1,
+  "cooldown_s": 2.0,
+  "batch_cooldown_s": 10.0,
+  "country_iso_code": "BRA",
+  "prevalidate_suite": "all",
+  "verify_perf_output": true,
+  "perf_output_verification": {
+    "reference": "baseline",
+    "reference_sha256": "3d8548ca51554edc9aef4f1c0252dc4d4d7d7ebfde52da747989296a6e1f2b49",
+    "reference_bytes": 12,
+    "mode": "text_lf_normalized",
+    "all_match": true
+  },
+  "total_measured_runs": 180
+}
