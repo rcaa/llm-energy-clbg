@@ -1,0 +1,72 @@
+```python
+import sys
+import math
+
+def eval_A(i, j):
+    return 1.0 / ((i + j) * (i + j + 1) // 2 + i + 1)
+
+def matrix_vector_mult(matrix, vector):
+    N = len(vector)
+    result = [0.0] * N
+    for i in range(N):
+        for j in range(N):
+            result[i] += matrix[i][j] * vector[j]
+    return result
+
+def matrix_transpose_vector_mult(matrix, vector):
+    N = len(vector)
+    result = [0.0] * N
+    for i in range(N):
+        for j in range(N):
+            result[i] += matrix[j][i] * vector[j]
+    return result
+
+def spectral_norm(N):
+    u = [1.0] * N
+    for _ in range(10):
+        v = matrix_transpose_vector_mult(matrix, matrix_vector_mult(matrix, u))
+        u = matrix_transpose_vector_mult(matrix, matrix_vector_mult(matrix, v))
+    
+    vBv = sum(u[i] * v[i] for i in range(N))
+    vv = sum(v[i] * v[i] for i in range(N))
+    result = math.sqrt(vBv / vv)
+    print(f"{result:.9f}")
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        print("Usage: python spectral_norm.py <N>")
+        sys.exit(1)
+    
+    N = int(sys.argv[1])
+    matrix = [[eval_A(i, j) for j in range(N)] for i in range(N)]
+    spectral_norm(N)
+```
+
+### Explanation:
+
+1. **Function `eval_A(i, j)`**:
+   - This function calculates the element at position `(i, j)` of the matrix using the given formula.
+   - The formula involves integer division, so `//` is used to ensure the result is an integer.
+
+2. **Function `matrix_vector_mult(matrix, vector)`**:
+   - This function performs matrix-vector multiplication.
+   - It iterates over each row of the matrix and each element in the vector, updating the result vector accordingly.
+
+3. **Function `matrix_transpose_vector_mult(matrix, vector)`**:
+   - This function performs the transpose of the matrix-vector multiplication.
+   - It iterates over each column of the matrix and each element in the vector, updating the result vector accordingly.
+
+4. **Function `spectral_norm(N)`**:
+   - This function implements the power method to approximate the largest eigenvalue of the matrix.
+   - It initializes a vector `u` with all elements equal to 1.0.
+   - It performs 10 iterations of the power method: first, it computes `v = A^T A * u`, then `u = A^T A * v`.
+   - It calculates the dot products `vBv` and `vv` to approximate the eigenvalue.
+   - It prints the result formatted to 9 decimal places.
+
+5. **Main Execution**:
+   - The script checks if the correct number of command-line arguments is provided.
+   - It reads the matrix dimension `N` from the command line.
+   - It constructs the matrix using the `eval_A` function.
+   - It calls the `spectral_norm` function to compute and print the result.
+
+This code is self-contained and can be run with a command like `python spectral_norm.py 100` to verify the correctness of the implementation.

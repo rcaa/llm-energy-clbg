@@ -1,0 +1,26 @@
+{
+  "problema": "spectral-norm",
+  "perf_n": "5500",
+  "mode": "text_lf_normalized",
+  "reference": "baseline",
+  "reference_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb",
+  "reference_bytes": 12,
+  "all_match": true,
+  "mismatches": [],
+  "candidates": {
+    "baseline": {
+      "sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb",
+      "bytes": 12,
+      "elapsed_s": 1.486,
+      "returncode": 0,
+      "matches_reference": true
+    },
+    "direct__direct-guide__qwen2.5-coder-7b__cot__t0.7__s3_a0": {
+      "sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb",
+      "bytes": 12,
+      "elapsed_s": 1.5191,
+      "returncode": 0,
+      "matches_reference": true
+    }
+  }
+}

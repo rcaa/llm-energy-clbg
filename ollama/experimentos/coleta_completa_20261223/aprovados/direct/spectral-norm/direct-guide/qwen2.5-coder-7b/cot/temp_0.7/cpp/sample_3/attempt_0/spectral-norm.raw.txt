@@ -1,0 +1,77 @@
+```cpp
+#include <iostream>
+#include <cmath>
+#include <vector>
+
+double eval_A(int i, int j) {
+    int k = (i + j) * (i + j + 1) / 2 + i + 1;
+    return 1.0 / k;
+}
+
+void mat_vec_mul(const std::vector<double>& u, std::vector<double>& v, int N) {
+    v.resize(N);
+    for (int i = 0; i < N; ++i) {
+        v[i] = 0.0;
+        for (int j = 0; j < N; ++j) {
+            v[i] += eval_A(i, j) * u[j];
+        }
+    }
+}
+
+void mat_vec_mul_transpose(const std::vector<double>& u, std::vector<double>& v, int N) {
+    v.resize(N);
+    for (int i = 0; i < N; ++i) {
+        v[i] = 0.0;
+        for (int j = 0; j < N; ++j) {
+            v[i] += eval_A(j, i) * u[j];
+        }
+    }
+}
+
+int main(int argc, char* argv[]) {
+    if (argc != 2) {
+        std::cerr << "Usage: " << argv[0] << " <N>" << std::endl;
+        return 1;
+    }
+
+    int N = std::atoi(argv[1]);
+    std::vector<double> u(N, 1.0);
+    std::vector<double> v(N);
+    std::vector<double> tmp(N);
+
+    for (int iter = 0; iter < 10; ++iter) {
+        mat_vec_mul_transpose(u, v, N);
+        mat_vec_mul(v, tmp, N);
+        v.swap(tmp);
+        mat_vec_mul_transpose(v, u, N);
+        mat_vec_mul(u, tmp, N);
+        u.swap(tmp);
+    }
+
+    double vBv = 0.0, vv = 0.0;
+    for (int i = 0; i < N; ++i) {
+        vBv += u[i] * v[i];
+        vv += v[i] * v[i];
+    }
+
+    double result = std::sqrt(vBv / vv);
+    std::printf("%.9f\n", result);
+
+    return 0;
+}
+```
+
+### Explanation:
+1. **Matrix Entry Calculation**: The function `eval_A(i, j)` computes the entry of the matrix using the given formula.
+2. **Matrix-Vector Multiplication**: The function `mat_vec_mul` computes the product of the matrix A with a vector u, storing the result in vector v.
+3. **Transpose Matrix-Vector Multiplication**: The function `mat_vec_mul_transpose` computes the product of the transpose of matrix A with a vector u, storing the result in vector v.
+4. **Main Function**:
+   - Parses the command-line argument for the matrix dimension N.
+   - Initializes the vector u with all elements set to 1.0.
+   - Performs 10 iterations of the power method:
+     - Compute v = A^T * A * u.
+     - Compute u = A^T * A * v.
+   - Calculates the final eigenvalue approximation using the formula vBv / vv.
+   - Prints the result formatted to 9 decimal places.
+
+This implementation ensures that all requirements are met, including the exact formula, matrix-vector multiplications, and the power method iterations.

@@ -1,0 +1,19 @@
+\begin{table}[htbp]
+\centering
+\caption{Statistical comparison between baseline and SLM implementation}
+\label{tab:stats-comparison}
+\footnotesize
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Metric} & \textbf{CLBG spectral-norm (java, N=5500) (Med/IQR)} & \textbf{direct__direct-guide__qwen2.5-coder-7b__cot__t0__s0_a0 (Med/IQR)} & \textbf{$\Delta$ Med} & \textbf{$p$-value} & \textbf{Cliff's $\delta$} & \textbf{$\hat{A}_{12}$} \\
+\midrule
+Execution time (s) & 3.3182 (0.0227) & 2.9362 (0.0195) & -11.5\% & <0.0001 & -1.000 (large) & 0.000 \\
+Total energy (kWh) & 4.018e-05 (9.941e-07) & 3.584e-05 (1.086e-06) & -10.8\% & <0.0001 & -1.000 (large) & 0.000 \\
+CPU energy (kWh) & 2.575e-05 (1.013e-06) & 2.317e-05 (1.042e-06) & -10.0\% & <0.0001 & -0.962 (large) & 0.019 \\
+GPU energy (kWh) & 5.202e-06 (1.334e-07) & 4.585e-06 (1.253e-07) & -11.9\% & <0.0001 & -1.000 (large) & 0.000 \\
+RAM energy (kWh) & 9.178e-06 (5.842e-08) & 8.125e-06 (5.369e-08) & -11.5\% & <0.0001 & -1.000 (large) & 0.000 \\
+CO2 emissions (g) & 4.418e-03 (1.093e-04) & 3.941e-03 (1.194e-04) & -10.8\% & <0.0001 & -1.000 (large) & 0.000 \\
+CO2 rate (g/s) & 1.331e-03 (3.442e-05) & 1.347e-03 (4.001e-05) & +1.2\% & 0.1453 & +0.220 (small) & 0.610 \\
+\bottomrule
+\end{tabular}
+\end{table}

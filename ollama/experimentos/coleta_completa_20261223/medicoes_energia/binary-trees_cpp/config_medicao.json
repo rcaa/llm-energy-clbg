@@ -1,0 +1,39 @@
+{
+  "problema": "binary-trees",
+  "perf_n": "21",
+  "candidates": [
+    {
+      "name": "baseline",
+      "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\baselines-clbg\\binary-trees\\binary-trees.cpp",
+      "ext": "cpp"
+    },
+    {
+      "name": "direct__direct-guide__qwen2.5-coder-7b__cot__t0__s0_a0",
+      "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\binary-trees\\direct-guide\\qwen2.5-coder-7b\\cot\\temp_0\\cpp\\sample_0\\attempt_0\\binary-trees.cpp",
+      "ext": "cpp"
+    },
+    {
+      "name": "direct__direct-guide__qwen2.5-coder-7b__fewshot__t0__s0_a0",
+      "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\binary-trees\\direct-guide\\qwen2.5-coder-7b\\fewshot\\temp_0\\cpp\\sample_0\\attempt_0\\binary-trees.cpp",
+      "ext": "cpp"
+    }
+  ],
+  "batches": 3,
+  "runs_per_batch": 10,
+  "order": "alternate",
+  "seed": 42,
+  "warmup": 1,
+  "cooldown_s": 2.0,
+  "batch_cooldown_s": 10.0,
+  "country_iso_code": "BRA",
+  "prevalidate_suite": "all",
+  "verify_perf_output": true,
+  "perf_output_verification": {
+    "reference": "baseline",
+    "reference_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1",
+    "reference_bytes": 455,
+    "mode": "text_lf_normalized",
+    "all_match": true
+  },
+  "total_measured_runs": 90
+}

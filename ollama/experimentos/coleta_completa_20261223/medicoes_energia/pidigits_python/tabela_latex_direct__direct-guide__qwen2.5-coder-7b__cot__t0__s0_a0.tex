@@ -1,0 +1,19 @@
+\begin{table}[htbp]
+\centering
+\caption{Statistical comparison between baseline and SLM implementation}
+\label{tab:stats-comparison}
+\footnotesize
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Metric} & \textbf{CLBG pidigits (python, N=10000) (Med/IQR)} & \textbf{direct__direct-guide__qwen2.5-coder-7b__cot__t0__s0_a0 (Med/IQR)} & \textbf{$\Delta$ Med} & \textbf{$p$-value} & \textbf{Cliff's $\delta$} & \textbf{$\hat{A}_{12}$} \\
+\midrule
+Execution time (s) & 2.5874 (0.1006) & 3.2552 (0.0302) & +25.8\% & <0.0001 & +1.000 (large) & 1.000 \\
+Total energy (kWh) & 3.374e-05 (1.050e-06) & 4.219e-05 (5.958e-07) & +25.1\% & <0.0001 & +1.000 (large) & 1.000 \\
+CPU energy (kWh) & 2.251e-05 (6.733e-07) & 2.817e-05 (5.991e-07) & +25.1\% & <0.0001 & +1.000 (large) & 1.000 \\
+GPU energy (kWh) & 4.052e-06 (1.700e-07) & 5.115e-06 (9.444e-08) & +26.2\% & <0.0001 & +1.000 (large) & 1.000 \\
+RAM energy (kWh) & 7.150e-06 (2.732e-07) & 9.013e-06 (9.527e-08) & +26.1\% & <0.0001 & +1.000 (large) & 1.000 \\
+CO2 emissions (g) & 3.709e-03 (1.155e-04) & 4.639e-03 (6.551e-05) & +25.1\% & <0.0001 & +1.000 (large) & 1.000 \\
+CO2 rate (g/s) & 1.439e-03 (2.605e-05) & 1.428e-03 (2.146e-05) & -0.8\% & 0.0484 & -0.298 (small) & 0.351 \\
+\bottomrule
+\end{tabular}
+\end{table}

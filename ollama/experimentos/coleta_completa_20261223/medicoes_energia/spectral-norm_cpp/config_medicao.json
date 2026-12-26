@@ -1,0 +1,34 @@
+{
+  "problema": "spectral-norm",
+  "perf_n": "5500",
+  "candidates": [
+    {
+      "name": "baseline",
+      "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\baselines-clbg\\spectral-norm\\spectral-norm.cpp",
+      "ext": "cpp"
+    },
+    {
+      "name": "direct__direct-guide__qwen2.5-coder-7b__cot__t0.7__s3_a0",
+      "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\spectral-norm\\direct-guide\\qwen2.5-coder-7b\\cot\\temp_0.7\\cpp\\sample_3\\attempt_0\\spectral-norm.cpp",
+      "ext": "cpp"
+    }
+  ],
+  "batches": 3,
+  "runs_per_batch": 10,
+  "order": "alternate",
+  "seed": 42,
+  "warmup": 1,
+  "cooldown_s": 2.0,
+  "batch_cooldown_s": 10.0,
+  "country_iso_code": "BRA",
+  "prevalidate_suite": "all",
+  "verify_perf_output": true,
+  "perf_output_verification": {
+    "reference": "baseline",
+    "reference_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb",
+    "reference_bytes": 12,
+    "mode": "text_lf_normalized",
+    "all_match": true
+  },
+  "total_measured_runs": 60
+}

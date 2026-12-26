@@ -1,0 +1,48 @@
+{
+  "mode": "all",
+  "problems": [
+    "binary-trees",
+    "fannkuch-redux",
+    "fasta",
+    "mandelbrot",
+    "pidigits",
+    "spectral-norm"
+  ],
+  "prompt_models": [
+    "qwen3-1.7b",
+    "gemma3-4b",
+    "mistral-7b",
+    "ministral-3.3b"
+  ],
+  "code_models": [
+    "llama3.1-8b",
+    "qwen2.5-coder-3b",
+    "qwen2.5-coder-7b",
+    "codegemma-7b"
+  ],
+  "strategies": [
+    "cot",
+    "fewshot"
+  ],
+  "temps": [
+    "0",
+    "0.7"
+  ],
+  "languages": [
+    "cpp",
+    "java",
+    "python"
+  ],
+  "samples_temp0": 1,
+  "samples_temp07": 5,
+  "base_seed": 42,
+  "max_repairs": 2,
+  "suite": "all",
+  "group_by_model": true,
+  "model_switches": 7,
+  "track_inference_energy": true,
+  "country_iso_code": "BRA",
+  "n_tasks": 572,
+  "total_samples": 1660,
+  "resumed": true
+}

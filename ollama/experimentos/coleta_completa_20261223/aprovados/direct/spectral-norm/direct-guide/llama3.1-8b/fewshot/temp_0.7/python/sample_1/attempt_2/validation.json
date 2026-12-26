@@ -1,0 +1,9 @@
+{
+  "compilou": "sim(sintaxe)",
+  "executou": "sim",
+  "diff_correto": "sim",
+  "failure_category": "none",
+  "casos_aprovados": "3/3",
+  "casos_falhos": "",
+  "motivo_falha": ""
+}

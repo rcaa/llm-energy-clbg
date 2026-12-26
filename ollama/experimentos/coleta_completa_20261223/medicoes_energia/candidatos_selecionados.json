@@ -1,0 +1,124 @@
+{
+  "binary-trees/cpp": {
+    "perf_n": "21",
+    "perf_n_source": "official_clbg",
+    "candidates": [
+      {
+        "name": "direct__direct-guide__qwen2.5-coder-7b__cot__t0__s0_a0",
+        "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\binary-trees\\direct-guide\\qwen2.5-coder-7b\\cot\\temp_0\\cpp\\sample_0\\attempt_0\\binary-trees.cpp"
+      },
+      {
+        "name": "direct__direct-guide__qwen2.5-coder-7b__fewshot__t0__s0_a0",
+        "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\binary-trees\\direct-guide\\qwen2.5-coder-7b\\fewshot\\temp_0\\cpp\\sample_0\\attempt_0\\binary-trees.cpp"
+      }
+    ]
+  },
+  "binary-trees/python": {
+    "perf_n": "18",
+    "perf_n_source": "python_calibrated",
+    "candidates": [
+      {
+        "name": "direct__direct-guide__qwen2.5-coder-7b__fewshot__t0__s0_a0",
+        "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\binary-trees\\direct-guide\\qwen2.5-coder-7b\\fewshot\\temp_0\\python\\sample_0\\attempt_0\\binary-trees.py"
+      },
+      {
+        "name": "direct__direct-guide__qwen2.5-coder-7b__cot__t0.7__s0_a0",
+        "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\binary-trees\\direct-guide\\qwen2.5-coder-7b\\cot\\temp_0.7\\python\\sample_0\\attempt_0\\binary-trees.py"
+      },
+      {
+        "name": "direct__direct-guide__qwen2.5-coder-7b__fewshot__t0.7__s3_a0",
+        "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\binary-trees\\direct-guide\\qwen2.5-coder-7b\\fewshot\\temp_0.7\\python\\sample_3\\attempt_0\\binary-trees.py"
+      }
+    ]
+  },
+  "fannkuch-redux/cpp": {
+    "perf_n": "12",
+    "perf_n_source": "official_clbg",
+    "candidates": [
+      {
+        "name": "direct__direct-guide__qwen2.5-coder-7b__cot__t0.7__s2_a0",
+        "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\fannkuch-redux\\direct-guide\\qwen2.5-coder-7b\\cot\\temp_0.7\\cpp\\sample_2\\attempt_0\\fannkuch-redux.cpp"
+      }
+    ]
+  },
+  "fannkuch-redux/java": {
+    "perf_n": "12",
+    "perf_n_source": "official_clbg",
+    "candidates": [
+      {
+        "name": "direct__direct-guide__codegemma-7b__cot__t0.7__s0_a1",
+        "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\fannkuch-redux\\direct-guide\\codegemma-7b\\cot\\temp_0.7\\java\\sample_0\\attempt_1\\fannkuch-redux.java"
+      }
+    ]
+  },
+  "fannkuch-redux/python": {
+    "perf_n": "10",
+    "perf_n_source": "python_calibrated",
+    "candidates": [
+      {
+        "name": "direct__direct-guide__qwen2.5-coder-7b__fewshot__t0.7__s0_a0",
+        "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\fannkuch-redux\\direct-guide\\qwen2.5-coder-7b\\fewshot\\temp_0.7\\python\\sample_0\\attempt_0\\fannkuch-redux.py"
+      }
+    ]
+  },
+  "pidigits/python": {
+    "perf_n": "10000",
+    "perf_n_source": "official_clbg",
+    "candidates": [
+      {
+        "name": "direct__direct-guide__qwen2.5-coder-7b__cot__t0__s0_a0",
+        "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\pidigits\\direct-guide\\qwen2.5-coder-7b\\cot\\temp_0\\python\\sample_0\\attempt_0\\pidigits.py"
+      }
+    ]
+  },
+  "spectral-norm/cpp": {
+    "perf_n": "5500",
+    "perf_n_source": "official_clbg",
+    "candidates": [
+      {
+        "name": "direct__direct-guide__qwen2.5-coder-7b__cot__t0.7__s3_a0",
+        "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\spectral-norm\\direct-guide\\qwen2.5-coder-7b\\cot\\temp_0.7\\cpp\\sample_3\\attempt_0\\spectral-norm.cpp"
+      }
+    ]
+  },
+  "spectral-norm/java": {
+    "perf_n": "5500",
+    "perf_n_source": "official_clbg",
+    "candidates": [
+      {
+        "name": "direct__direct-guide__qwen2.5-coder-7b__cot__t0__s0_a0",
+        "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\spectral-norm\\direct-guide\\qwen2.5-coder-7b\\cot\\temp_0\\java\\sample_0\\attempt_0\\spectral-norm.java"
+      },
+      {
+        "name": "direct__direct-guide__qwen2.5-coder-7b__cot__t0.7__s0_a0",
+        "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\spectral-norm\\direct-guide\\qwen2.5-coder-7b\\cot\\temp_0.7\\java\\sample_0\\attempt_0\\spectral-norm.java"
+      }
+    ]
+  },
+  "spectral-norm/python": {
+    "perf_n": "1500",
+    "perf_n_source": "python_calibrated",
+    "candidates": [
+      {
+        "name": "direct__direct-guide__llama3.1-8b__cot__t0.7__s1_a2",
+        "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\spectral-norm\\direct-guide\\llama3.1-8b\\cot\\temp_0.7\\python\\sample_1\\attempt_2\\spectral-norm.py"
+      },
+      {
+        "name": "direct__direct-guide__llama3.1-8b__fewshot__t0.7__s1_a2",
+        "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\spectral-norm\\direct-guide\\llama3.1-8b\\fewshot\\temp_0.7\\python\\sample_1\\attempt_2\\spectral-norm.py"
+      },
+      {
+        "name": "direct__direct-guide__qwen2.5-coder-3b__cot__t0.7__s2_a0",
+        "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\spectral-norm\\direct-guide\\qwen2.5-coder-3b\\cot\\temp_0.7\\python\\sample_2\\attempt_0\\spectral-norm.py"
+      },
+      {
+        "name": "direct__direct-guide__qwen2.5-coder-7b__cot__t0.7__s1_a0",
+        "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\spectral-norm\\direct-guide\\qwen2.5-coder-7b\\cot\\temp_0.7\\python\\sample_1\\attempt_0\\spectral-norm.py"
+      },
+      {
+        "name": "direct__direct-guide__qwen2.5-coder-7b__fewshot__t0.7__s1_a0",
+        "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\spectral-norm\\direct-guide\\qwen2.5-coder-7b\\fewshot\\temp_0.7\\python\\sample_1\\attempt_0\\spectral-norm.py"
+      }
+    ]
+  }
+}

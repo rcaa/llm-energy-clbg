@@ -1,0 +1,34 @@
+{
+  "problema": "fannkuch-redux",
+  "perf_n": "12",
+  "candidates": [
+    {
+      "name": "baseline",
+      "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\baselines-clbg\\fannkuch-redux\\fannkuch-redux.cpp",
+      "ext": "cpp"
+    },
+    {
+      "name": "direct__direct-guide__qwen2.5-coder-7b__cot__t0.7__s2_a0",
+      "src_path": "C:\\Users\\rodri\\projetos\\iasmin\\llm-energy-clbg\\ollama\\experimentos\\coleta_completa_20261223\\direct\\fannkuch-redux\\direct-guide\\qwen2.5-coder-7b\\cot\\temp_0.7\\cpp\\sample_2\\attempt_0\\fannkuch-redux.cpp",
+      "ext": "cpp"
+    }
+  ],
+  "batches": 3,
+  "runs_per_batch": 10,
+  "order": "alternate",
+  "seed": 42,
+  "warmup": 1,
+  "cooldown_s": 2.0,
+  "batch_cooldown_s": 10.0,
+  "country_iso_code": "BRA",
+  "prevalidate_suite": "all",
+  "verify_perf_output": true,
+  "perf_output_verification": {
+    "reference": "baseline",
+    "reference_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20",
+    "reference_bytes": 29,
+    "mode": "text_lf_normalized",
+    "all_match": true
+  },
+  "total_measured_runs": 60
+}
