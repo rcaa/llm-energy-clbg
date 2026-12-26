@@ -313,6 +313,24 @@ def _fmt_p(p: float) -> str:
     return f"{p:.4f}"
 
 
+def _escape_latex(text: str) -> str:
+    """Escapa caracteres especiais LaTeX em rótulos e legendas de tabelas."""
+    replacements = [
+        ("\\", r"\textbackslash{}"),
+        ("&", r"\&"),
+        ("%", r"\%"),
+        ("$", r"\$"),
+        ("#", r"\#"),
+        ("_", r"\_"),
+        ("{", r"\{"),
+        ("}", r"\}"),
+    ]
+    out = str(text)
+    for src, dst in replacements:
+        out = out.replace(src, dst)
+    return out
+
+
 def render_latex_table(
     comparisons: list[MetricComparison],
     baseline_label: str,
@@ -320,17 +338,20 @@ def render_latex_table(
     caption: str = "Statistical comparison between baseline and SLM implementation",
     label: str = "tab:stats-comparison",
 ) -> str:
+    safe_caption = _escape_latex(caption)
+    safe_base = _escape_latex(baseline_label)
+    safe_cand = _escape_latex(candidate_label)
     lines = [
         r"\begin{table}[htbp]",
         r"\centering",
-        f"\\caption{{{caption}}}",
+        f"\\caption{{{safe_caption}}}",
         f"\\label{{{label}}}",
         r"\footnotesize",
         r"\begin{tabular}{lrrrrrr}",
         r"\toprule",
         (
-            f"\\textbf{{Metric}} & \\textbf{{{baseline_label} (Med/IQR)}} & "
-            f"\\textbf{{{candidate_label} (Med/IQR)}} & \\textbf{{$\\Delta$ Med}} & "
+            f"\\textbf{{Metric}} & \\textbf{{{safe_base} (Med/IQR)}} & "
+            f"\\textbf{{{safe_cand} (Med/IQR)}} & \\textbf{{$\\Delta$ Med}} & "
             r"\textbf{$p$-value} & \textbf{Cliff's $\delta$} & \textbf{$\hat{A}_{12}$} \\"
         ),
         r"\midrule",

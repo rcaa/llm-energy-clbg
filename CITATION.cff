@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this replication package, scripts, or dataset, please cite our study."
+title: "Assessing the Functional Correctness and Energy Efficiency of Code Generation Using Local Small Language Models"
+type: software
+authors:
+  - family-names: "Barros"
+    given-names: "Iasmin Raquel de Souza"
+    affiliation: "Federal University of the Agreste of Pernambuco (UFAPE), Brazil"
+    email: "iasmin.barros@ufape.edu.br"
+  - family-names: "Andrade"
+    given-names: "Rodrigo Cardoso Amaral de"
+    affiliation: "Federal University of the Agreste of Pernambuco (UFAPE), Brazil"
+    email: "rodrigo.andrade@ufape.edu.br"
+repository-code: "https://github.com/rcaa/llm-energy-clbg"
+license: MIT
+keywords:
+  - small language models
+  - code generation
+  - functional correctness
+  - energy efficiency
+  - green software
+  - computer language benchmarks game
+  - codecarbon
+version: "2.0.0"
+date-released: "2026-12-26"
